@@ -12,18 +12,47 @@ pub const JAVA_RUNTIME_URL: &str =
     "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 pub const ASSET_BASE_URL: &str = "https://resources.download.minecraft.net/";
 
+/// Seconds the usual server gets before the official mirror is tried (only for servers that have one).
+const MIRROR_FALLBACK_SECS: u64 = 8;
+
+/// Downloads text, falling back to the official mirror of the server (see `download_manager::mirrors`) when it
+/// cannot be reached.
 pub async fn fetch_text(client: &reqwest::Client, url: &str) -> ResolverResult<String> {
-    let net = |e: reqwest::Error| ResolverError::NetworkError(format!("{url}: {e}"));
-    client
-        .get(url)
-        .send()
-        .await
-        .map_err(net)?
-        .error_for_status()
-        .map_err(net)?
-        .text()
-        .await
-        .map_err(net)
+    let urls = download_manager::mirrors::candidates(url);
+    let last = urls.len() - 1;
+    let mut failure = None;
+    for (i, candidate) in urls.iter().enumerate() {
+        let net = |e: reqwest::Error| ResolverError::NetworkError(format!("{candidate}: {e}"));
+        let mut request = client.get(candidate);
+        if i != last {
+            request = request.timeout(std::time::Duration::from_secs(MIRROR_FALLBACK_SECS));
+        }
+        let outcome = async {
+            request
+                .send()
+                .await?
+                .error_for_status()?
+                .text()
+                .await
+        }
+        .await;
+        match outcome {
+            Ok(text) => {
+                download_manager::mirrors::reachable(candidate);
+                return Ok(text);
+            }
+            Err(error) => {
+                // Only a server that cannot be reached is skipped; an HTTP error is an answer.
+                if error.is_connect() || error.is_timeout() {
+                    download_manager::mirrors::unreachable(candidate);
+                    failure = Some(net(error));
+                } else {
+                    return Err(net(error));
+                }
+            }
+        }
+    }
+    Err(failure.unwrap_or_else(|| ResolverError::NetworkError(url.to_string())))
 }
 
 pub async fn fetch_json<T: DeserializeOwned>(client: &reqwest::Client, url: &str) -> ResolverResult<T> {
@@ -118,20 +147,59 @@ impl LoaderKind {
         #[derive(Deserialize)]
         struct Loader {
             version: String,
-            stable: Option<bool>,
         }
 
         let url = format!("{}/versions/loader/{}", self.base_url(), encode_segment(minecraft));
         let entries: Vec<Entry> = fetch_json(client, &url).await?;
-        Ok(entries
+        // Not the `stable` flag of Fabric's API: it is only true for the newest release, so every earlier release
+        // would look like a beta. A beta is a version with a pre-release suffix ("-beta.1", "-rc.2").
+        let mut versions: Vec<LoaderVersion> = entries
             .into_iter()
             .map(|entry| LoaderVersion {
-                // Quilt has no `stable` flag; pre-releases carry a suffix.
-                stable: entry.loader.stable.unwrap_or(!entry.loader.version.contains('-')),
+                stable: !entry.loader.version.contains('-'),
                 version: entry.loader.version,
             })
-            .collect())
+            .collect();
+        // Quilt's API does not list newest first, and the default version is the first stable one.
+        versions.sort_by(|a, b| compare_versions(&b.version, &a.version));
+        Ok(versions)
     }
+}
+
+/// Orders "0.24.0" > "0.24.0-beta.10" > "0.24.0-beta.2" > "0.9.1": numbers compare as numbers and a pre-release is
+/// below its release.
+pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+    fn split(version: &str) -> (&str, Option<&str>) {
+        let plain = version.split('+').next().unwrap_or(version);
+        match plain.split_once('-') {
+            Some((main, pre)) => (main, Some(pre)),
+            None => (plain, None),
+        }
+    }
+    fn parts(a: &str, b: &str) -> std::cmp::Ordering {
+        let (mut left, mut right) = (a.split('.'), b.split('.'));
+        loop {
+            let (x, y) = (left.next(), right.next());
+            if x.is_none() && y.is_none() {
+                return std::cmp::Ordering::Equal;
+            }
+            let (x, y) = (x.unwrap_or("0"), y.unwrap_or("0"));
+            let ordering = match (x.parse::<u64>(), y.parse::<u64>()) {
+                (Ok(x), Ok(y)) => x.cmp(&y),
+                _ => x.cmp(y),
+            };
+            if ordering != std::cmp::Ordering::Equal {
+                return ordering;
+            }
+        }
+    }
+    let ((main_a, pre_a), (main_b, pre_b)) = (split(a), split(b));
+    parts(main_a, main_b).then_with(|| match (pre_a, pre_b) {
+        (None, None) => std::cmp::Ordering::Equal,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (Some(x), Some(y)) => parts(x, y),
+    })
 }
 
 /// Percent-encode a URL path segment (version ids may contain spaces).
@@ -254,6 +322,28 @@ mod tests {
         assert_eq!(
             LoaderKind::Quilt.profile_url("1.14 Pre-Release 5", "0.27.1"),
             "https://meta.quiltmc.org/v3/versions/loader/1.14%20Pre-Release%205/0.27.1/profile/json"
+        );
+    }
+
+    /// Needs internet: `cargo test -p minecraft-resolver -- --ignored`. On a network that cannot reach
+    /// meta.fabricmc.net it only passes thanks to the mirror.
+    #[tokio::test]
+    #[ignore = "usa la red"]
+    async fn fabric_versions_load_even_if_the_usual_server_is_unreachable() {
+        let client = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(15)).build().unwrap();
+        let versions = LoaderKind::Fabric.versions(&client, "1.21.1").await.unwrap();
+        assert!(versions.len() > 10, "{} versiones", versions.len());
+        let profile = fetch_text(&client, &LoaderKind::Fabric.profile_url("1.21.1", &versions[0].version)).await.unwrap();
+        assert!(profile.contains("fabric-loader"));
+    }
+
+    #[test]
+    fn loader_versions_sort_newest_first_with_pre_releases_below_their_release() {
+        let mut list = vec!["0.20.0-beta.9", "0.24.0", "0.9.1", "0.24.0-beta.2", "0.24.0-beta.10", "0.30.2", "0.23.1"];
+        list.sort_by(|a, b| compare_versions(b, a));
+        assert_eq!(
+            list,
+            ["0.30.2", "0.24.0", "0.24.0-beta.10", "0.24.0-beta.2", "0.23.1", "0.20.0-beta.9", "0.9.1"]
         );
     }
 

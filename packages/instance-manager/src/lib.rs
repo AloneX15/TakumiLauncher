@@ -20,16 +20,16 @@ const MAX_NAME_LEN: usize = 64;
 
 #[derive(Error, Debug)]
 pub enum InstanceError {
-    #[error("Instancia no encontrada")]
+    #[error("{}", types::t!("Instancia no encontrada", "Instance not found"))]
     NotFound,
 
-    #[error("Nombre de instancia no válido")]
+    #[error("{}", types::t!("Nombre de instancia no válido", "Invalid instance name"))]
     InvalidName,
 
-    #[error("Error de E/S: {0}")]
+    #[error("{}", types::t!("Error de E/S: {e}", "I/O error: {e}", e = .0))]
     Io(#[from] std::io::Error),
 
-    #[error("Metadatos de instancia corruptos: {0}")]
+    #[error("{}", types::t!("Metadatos de instancia corruptos: {e}", "Corrupt instance metadata: {e}", e = .0))]
     Corrupt(#[from] serde_json::Error),
 }
 

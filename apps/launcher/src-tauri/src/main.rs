@@ -8,14 +8,21 @@ mod commands;
 mod content;
 mod content_commands;
 mod forge;
+mod game_logs;
+mod gpu_preference;
 mod install;
 mod launch;
+mod memory;
 mod modpack;
 mod private_instances;
 mod private_runtime;
 mod session;
 mod settings;
+mod skins;
+mod skins_mod;
 mod state;
+mod system_info;
+mod tuning;
 mod web_connection;
 
 #[cfg(test)]
@@ -43,12 +50,14 @@ fn main() {
                 app.package_info().version,
                 root.display()
             );
+            types::i18n::set(settings::Settings::load(&root).language.as_deref());
             let state = Arc::new(AppState::new(root)?);
             // Event files a crash left decrypted in a private instance.
             private_runtime::scrub_all(&state);
             app.manage(state);
             Ok(())
         })
+        .on_window_event(|event| memory::on_window_event(event.window(), event.event()))
         .invoke_handler(tauri::generate_handler![
             commands::get_app_info,
             commands::open_data_folder,
@@ -66,12 +75,17 @@ fn main() {
             commands::cancel_microsoft_login,
             commands::get_settings,
             commands::save_settings,
+            commands::set_language,
             commands::launch_instance,
             commands::stop_instance,
             commands::repair_instance,
             commands::running_instances,
+            commands::get_logs,
+            commands::get_system_profile,
+            commands::get_auto_memory,
             commands::sync_private_instance,
             private_instances::list_private_instances,
+            private_instances::private_instance_image,
             private_instances::join_private_instance,
             commands::restart_private_instance,
             session::get_session,
@@ -92,6 +106,11 @@ fn main() {
             content_commands::install_modpack,
             content_commands::import_modpack,
             content_commands::duplicate_instance,
+            skins::get_skin,
+            skins::upload_skin,
+            skins::set_skin_model,
+            skins::delete_skin,
+            skins_mod::takumi_skins_support,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,9 +1,11 @@
 <script>
   import { invoke, openExternal } from '../lib/api.js';
-  import { appInfo, attempt, session, toast } from '../lib/stores.js';
+  import { appInfo, attempt, checkWeb, session, webStatus } from '../lib/stores.js';
   import Logo from '../components/Logo.svelte';
   import SoundToggle from '../components/SoundToggle.svelte';
-  import ConnectionStatus from '../components/ConnectionStatus.svelte';
+  import ThemeSelector from '../components/ThemeSelector.svelte';
+  import LanguageSelector from '../components/LanguageSelector.svelte';
+  import { t } from '../lib/i18n.js';
 
   let user = '';
   let password = '';
@@ -11,6 +13,8 @@
 
   $: canSubmit = user.trim().length > 0 && password.length > 0 && !signingIn;
   $: webUrl = $appInfo?.web_url ?? 'http://localhost:5173';
+  // The Takumi logo turns grey while the server cannot be reached.
+  $: offline = !['connected', 'unknown'].includes($webStatus.status);
 
   async function login() {
     signingIn = true;
@@ -19,49 +23,66 @@
     if (result) {
       password = '';
       session.set(result);
+    } else {
+      // A failed sign-in may mean the server is down: refresh the logo.
+      void checkWeb();
     }
   }
 
-  function loginWithMicrosoft() {
-    toast('El inicio de sesión con Microsoft estará disponible próximamente.');
-  }
 </script>
 
 <div class="screen">
-  <div class="sound"><ConnectionStatus /><SoundToggle /></div>
+  <div class="utilities">
+    <ThemeSelector />
+    <div class="sound"><SoundToggle /><LanguageSelector /></div>
+  </div>
   <div class="card panel">
     <div class="brand">
-      <Logo size={44} />
+      <button
+        class="status"
+        title={offline
+          ? `${$t('status.takumiOff')}${$webStatus.message ? `\n${$webStatus.message}` : ''}\n${$t('status.clickToCheck')}`
+          : $t('status.takumiOn')}
+        aria-label={offline ? `${$t('status.takumiOff')}. ${$t('status.checkAgain')}` : $t('status.takumiOn')}
+        disabled={$webStatus.checking}
+        on:click={() => checkWeb()}
+      >
+        <Logo size={44} muted={offline} />
+      </button>
       <div>
         <div class="name">TAKUMI</div>
-        <div class="muted small">Launcher</div>
+        <div class="muted small">{offline ? $t('login.serverOffline') : 'Launcher'}</div>
       </div>
     </div>
 
-    <h1>Iniciar sesión</h1>
-    <p class="muted">Entra con tu cuenta de Takumi para usar el launcher.</p>
+    <h1>{$t('login.title')}</h1>
+    <p class="muted">{$t('login.intro')}</p>
 
     <form on:submit|preventDefault={login}>
       <label class="field">
-        <span>Usuario o correo</span>
+        <span>{$t('login.user')}</span>
         <input bind:value={user} autocomplete="username" spellcheck="false" maxlength="64" />
       </label>
       <label class="field">
-        <span>Contraseña</span>
+        <span>{$t('login.password')}</span>
         <input type="password" bind:value={password} autocomplete="current-password" />
       </label>
       <button class="primary wide" disabled={!canSubmit}>
-        {signingIn ? 'Entrando…' : 'Iniciar sesión'}
+        {signingIn ? $t('login.signingIn') : $t('login.submit')}
       </button>
     </form>
 
-    <div class="divider muted small"><span>o</span></div>
+    <div class="divider muted small"><span>{$t('login.or')}</span></div>
 
-    <button class="wide" on:click={loginWithMicrosoft}>Iniciar sesión con Microsoft</button>
+    <button class="wide" disabled title={$t('common.comingSoon')}>
+      {$t('login.microsoft')} · {$t('common.comingSoon')}
+    </button>
 
     <p class="register muted">
-      ¿No tienes cuenta?
-      <button class="link" on:click={() => openExternal(`${webUrl}/registro`)}>Regístrate</button>
+      {$t('login.noAccount')}
+      <button class="link" on:click={() => openExternal(`${webUrl}/registro`)}>
+        {$t('login.register')}
+      </button>
     </p>
   </div>
 
@@ -78,9 +99,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: 14px;
-    padding: 24px;
+    padding: 24px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
     background: radial-gradient(circle at 50% 0%, var(--accent-soft), transparent 60%), var(--bg);
   }
 
@@ -93,12 +113,21 @@
       0 24px 80px rgba(0, 0, 0, 0.35),
       0 0 70px var(--accent-soft);
     animation: panel-enter 500ms var(--ease-out);
+    margin-block: auto;
+    flex-shrink: 0;
+  }
+  .utilities {
+    width: 100%;
+    max-width: 410px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    margin-bottom: 10px;
+    flex-shrink: 0;
   }
   .sound {
-    width: 184px;
-    position: absolute;
-    top: 20px;
-    right: 24px;
+    display: grid;
+    gap: 4px;
   }
   @keyframes panel-enter {
     from {
@@ -121,6 +150,15 @@
   .name {
     font-weight: 750;
     letter-spacing: 0.14em;
+  }
+
+  .status,
+  .status:hover:not(:disabled),
+  .status:disabled {
+    padding: 0;
+    background: none;
+    border: none;
+    opacity: 1;
   }
 
   h1 + p {
@@ -163,5 +201,16 @@
   .link:hover:not(:disabled) {
     background: none;
     text-decoration: underline;
+  }
+  @media (max-width: 480px) {
+    .panel {
+      padding: 24px;
+    }
+    .utilities {
+      gap: 8px;
+    }
+    .brand {
+      margin-bottom: 18px;
+    }
   }
 </style>

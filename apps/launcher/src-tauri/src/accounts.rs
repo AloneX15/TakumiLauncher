@@ -9,7 +9,6 @@
 //! Microsoft (premium) account takes priority when there is one.
 
 use crate::session::TakumiSession;
-use crate::settings::Settings;
 use crate::state::{write_atomic, AppState};
 use anyhow::{bail, Context};
 use auth_system::{MicrosoftAuth, MinecraftSession};
@@ -21,7 +20,12 @@ const FILE: &str = "accounts.json";
 /// Id of the offline profile derived from the Takumi account.
 pub const TAKUMI_OFFLINE_ID: &str = "takumi-offline";
 
-pub const MISSING_CLIENT_ID: &str = "Falta el ID de cliente de Microsoft. Añádelo en Ajustes para iniciar sesión.";
+pub fn missing_client_id() -> &'static str {
+    types::t!(
+        "El inicio de sesión con Microsoft estará disponible próximamente.",
+        "Signing in with Microsoft is coming soon."
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -193,7 +197,7 @@ pub fn store_microsoft_session(state: &AppState, session: MinecraftSession) -> a
 
 pub fn remove_account(state: &AppState, id: &str) -> anyhow::Result<Accounts> {
     if id == TAKUMI_OFFLINE_ID {
-        bail!("El perfil sin conexión es el de tu cuenta Takumi y no se puede quitar.");
+        bail!(types::t!("El perfil sin conexión es el de tu cuenta Takumi y no se puede quitar.", "The offline profile is your Takumi account and can't be removed."));
     }
     let mut accounts = current(state);
     if let Some(removed) = accounts.remove(id) {
@@ -217,11 +221,11 @@ pub struct LaunchAuth {
 
 /// Resolve the active account into launch credentials, refreshing the
 /// Microsoft session when the cached one is missing or about to expire.
-pub async fn launch_auth(state: &AppState, settings: &Settings) -> anyhow::Result<LaunchAuth> {
+pub async fn launch_auth(state: &AppState) -> anyhow::Result<LaunchAuth> {
     let account = current(state)
         .active()
         .cloned()
-        .context("No hay ninguna cuenta seleccionada. Inicia sesión con tu cuenta Takumi o añade una de Microsoft.")?;
+        .context(types::t!("No hay ninguna cuenta seleccionada. Inicia sesión con tu cuenta Takumi o añade una de Microsoft.", "No account is selected. Sign in with your Takumi account or add a Microsoft one."))?;
 
     if account.kind == AccountKind::Offline {
         return Ok(LaunchAuth {
@@ -236,11 +240,11 @@ pub async fn launch_auth(state: &AppState, settings: &Settings) -> anyhow::Resul
     let session = match cached.filter(MinecraftSession::is_valid) {
         Some(session) => session,
         None => {
-            let client_id = settings.microsoft_client_id().context(MISSING_CLIENT_ID)?;
+            let client_id = crate::settings::microsoft_client_id().context(missing_client_id())?;
             let refresh_token = state
                 .vault
                 .load(&account.id)?
-                .context("La sesión de esta cuenta ya no está guardada. Vuelve a iniciar sesión.")?;
+                .context(types::t!("La sesión de esta cuenta ya no está guardada. Vuelve a iniciar sesión.", "This account's session is no longer saved. Sign in again."))?;
             let session = MicrosoftAuth::new(state.http().clone(), client_id)
                 .refresh(&refresh_token)
                 .await?;

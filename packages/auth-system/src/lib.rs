@@ -19,19 +19,19 @@ const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profil
 
 #[derive(Error, Debug)]
 pub enum AuthError {
-    #[error("El código de inicio de sesión ha caducado. Inténtalo de nuevo.")]
+    #[error("{}", types::t!("El código de inicio de sesión ha caducado. Inténtalo de nuevo.", "The sign-in code expired. Try again."))]
     TokenExpired,
 
-    #[error("Autenticación fallida: {0}")]
+    #[error("{}", types::t!("Autenticación fallida: {e}", "Authentication failed: {e}", e = .0))]
     AuthenticationFailed(String),
 
-    #[error("Esta cuenta de Microsoft no tiene Minecraft: Java Edition.")]
+    #[error("{}", types::t!("Esta cuenta de Microsoft no tiene Minecraft: Java Edition.", "This Microsoft account doesn't own Minecraft: Java Edition."))]
     GameNotOwned,
 
-    #[error("Error de red: {0}")]
+    #[error("{}", types::t!("Error de red: {e}", "Network error: {e}", e = .0))]
     Network(String),
 
-    #[error("Almacén de credenciales: {0}")]
+    #[error("{}", types::t!("Almacén de credenciales: {e}", "Credential store: {e}", e = .0))]
     Vault(String),
 }
 
@@ -158,8 +158,10 @@ impl MicrosoftAuth {
             )
             .await?;
         if let Some(error) = oauth_error(&body) {
-            return Err(AuthError::AuthenticationFailed(format!(
-                "la sesión ha caducado, vuelve a iniciar sesión ({error})"
+            return Err(AuthError::AuthenticationFailed(types::t!(
+                "la sesión ha caducado, vuelve a iniciar sesión ({error})",
+                "the session expired, sign in again ({error})",
+                error = error
             )));
         }
         self.exchange(parse_token(body)?).await
@@ -199,7 +201,7 @@ impl MicrosoftAuth {
         let xsts_token = string_field(&xsts, "Token")?;
         let user_hash = xsts["DisplayClaims"]["xui"][0]["uhs"]
             .as_str()
-            .ok_or_else(|| AuthError::AuthenticationFailed("respuesta de Xbox Live sin usuario".into()))?;
+            .ok_or_else(|| AuthError::AuthenticationFailed(types::t!("respuesta de Xbox Live sin usuario", "Xbox Live response without a user").into()))?;
 
         let login = self
             .post_json(
@@ -264,7 +266,7 @@ fn network(error: reqwest::Error) -> AuthError {
 }
 
 fn parse_token(body: Value) -> AuthResult<MicrosoftToken> {
-    serde_json::from_value(body).map_err(|_| AuthError::AuthenticationFailed("respuesta de Microsoft no válida".into()))
+    serde_json::from_value(body).map_err(|_| AuthError::AuthenticationFailed(types::t!("respuesta de Microsoft no válida", "invalid Microsoft response").into()))
 }
 
 fn string_field(value: &Value, field: &str) -> AuthResult<String> {
@@ -291,11 +293,11 @@ fn oauth_error(body: &Value) -> Option<String> {
 
 fn xsts_error(code: u64) -> String {
     match code {
-        2148916233 => "esta cuenta de Microsoft no tiene perfil de Xbox; créalo en xbox.com".into(),
-        2148916235 => "Xbox Live no está disponible en tu país".into(),
-        2148916236 | 2148916237 => "la cuenta necesita verificación de adulto en xbox.com".into(),
-        2148916238 => "la cuenta es de un menor y debe añadirse a un grupo familiar".into(),
-        other => format!("error de Xbox Live {other}"),
+        2148916233 => types::t!("esta cuenta de Microsoft no tiene perfil de Xbox; créalo en xbox.com", "this Microsoft account has no Xbox profile; create one at xbox.com").into(),
+        2148916235 => types::t!("Xbox Live no está disponible en tu país", "Xbox Live isn't available in your country").into(),
+        2148916236 | 2148916237 => types::t!("la cuenta necesita verificación de adulto en xbox.com", "the account needs adult verification at xbox.com").into(),
+        2148916238 => types::t!("la cuenta es de un menor y debe añadirse a un grupo familiar", "the account belongs to a minor and must be added to a family group").into(),
+        other => types::t!("error de Xbox Live {other}", "Xbox Live error {other}", other = other),
     }
 }
 

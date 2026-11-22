@@ -1,5 +1,13 @@
 import { writable, get } from 'svelte/store';
 import { invoke, listen } from './api.js';
+import { detectLanguage, setLocale, tr } from './i18n.js';
+
+/** Change the interface language now and remember it (also for the backend's messages). */
+export async function changeLanguage(language) {
+  await setLocale(language);
+  settingsView.update((view) => view && { ...view, settings: { ...view.settings, language } });
+  await attempt(invoke('set_language', { language }));
+}
 
 const MAX_LOG_LINES = 3000;
 
@@ -63,9 +71,36 @@ export async function refreshPrivate() {
   try {
     const list = await invoke('list_private_instances');
     privateInstances.set({ list, error: null });
+    // That call reached the website, so it doubles as the connection heartbeat.
+    webStatus.update((current) => ({ ...current, status: 'connected', checking: false }));
   } catch (error) {
     privateInstances.update((current) => ({ ...current, error: String(error) }));
+    checkWeb();
   }
+}
+
+/**
+ * Connection with the Takumi website, shown by the colour of the Takumi logo:
+ * `{ status: 'unknown' | 'connected' | 'unreachable' | 'error', latency_ms, message, checking }`.
+ * Checked at start-up, when the window regains focus or the network changes, when the user clicks the logo,
+ * and kept fresh by the private-instance refresh above; no timer of its own.
+ */
+export const webStatus = writable({ status: 'unknown', checking: false });
+
+let webCheck = null;
+export function checkWeb() {
+  webCheck ??= (async () => {
+    webStatus.update((current) => ({ ...current, checking: true }));
+    let result;
+    try {
+      result = await invoke('check_web_connection');
+    } catch (error) {
+      result = { status: 'error', message: String(error) };
+    }
+    webStatus.set({ ...(result ?? { status: 'error' }), checking: false, checkedAt: new Date() });
+    webCheck = null;
+  })();
+  return webCheck;
 }
 
 /**
@@ -78,7 +113,7 @@ export const privateUpdates = writable({});
 export async function restartPrivate(id) {
   try {
     await invoke('restart_private_instance', { id });
-    toast('Cerrando el juego para actualizar…', 'info');
+    toast(tr('toast.restartingToUpdate'), 'info');
   } catch (error) {
     toast(error, 'error');
   }
@@ -89,7 +124,7 @@ export async function syncPrivate(id) {
   launches.update((all) => ({ ...all, [id]: { stage: 'sync', progress: null } }));
   try {
     await invoke('sync_private_instance', { id });
-    toast('Instancia privada al día.', 'success');
+    toast(tr('toast.privateUpToDate'), 'success');
   } catch (error) {
     endLaunch(id);
     toast(error, 'error');
@@ -124,8 +159,12 @@ function endLaunch(id) {
 // trigger a re-render per line.
 const pendingLines = new Map();
 let flushScheduled = false;
+/** Instance id -> first sequence number not yet in the console (lower ones came with `get_logs`). */
+const nextSeq = new Map();
 
-function queueLine(id, line) {
+function queueLine(id, line, seq) {
+  if (seq < (nextSeq.get(id) ?? 0)) return;
+  nextSeq.set(id, seq + 1);
   if (!pendingLines.has(id)) pendingLines.set(id, []);
   pendingLines.get(id).push(line);
   if (!flushScheduled) {
@@ -147,8 +186,32 @@ function flushLines() {
   pendingLines.clear();
 }
 
+/**
+ * While minimized the UI is suspended and the game output stays in the backend: take the whole console
+ * again, and the state of the launches, when the window comes back.
+ */
+async function resync() {
+  const running = (await attempt(invoke('running_instances'))) ?? [];
+  launches.update((all) => {
+    const next = {};
+    for (const id of running) next[id] = all[id] ?? { stage: 'running', progress: null };
+    return next;
+  });
+  const ids = new Set([...Object.keys(get(logs)), ...running]);
+  await Promise.all(
+    [...ids].map(async (id) => {
+      const snapshot = await attempt(invoke('get_logs', { id }));
+      if (!snapshot) return;
+      pendingLines.delete(id);
+      nextSeq.set(id, snapshot.next);
+      logs.update((all) => ({ ...all, [id]: snapshot.lines }));
+    }),
+  );
+  refreshInstances();
+}
+
 function instanceName(id) {
-  return get(instances).find((i) => i.id === id)?.name ?? 'El juego';
+  return get(instances).find((i) => i.id === id)?.name ?? tr('toast.theGame');
 }
 
 /** Load initial data and subscribe to backend events. */
@@ -157,11 +220,12 @@ export async function init() {
     listen('launch-status', ({ instance_id, stage, progress }) => {
       launches.update((all) => ({ ...all, [instance_id]: { stage, progress } }));
     }),
-    listen('launch-log', ({ instance_id, line }) => queueLine(instance_id, line)),
+    listen('launch-log', ({ instance_id, line, seq }) => queueLine(instance_id, line, seq)),
+    listen('launcher-resumed', () => resync()),
     listen('private-update', (update) => {
       privateUpdates.update((all) => ({ ...all, [update.instance_id]: update }));
       toast(
-        `${instanceName(update.instance_id)}: hay una actualización obligatoria. Reinicia el juego para evitar errores.`,
+        tr('toast.mandatoryUpdate', { name: instanceName(update.instance_id) }),
         'error',
       );
       refreshPrivate();
@@ -169,19 +233,18 @@ export async function init() {
     listen('launch-exit', ({ instance_id, code, error }) => {
       endLaunch(instance_id);
       privateUpdates.update(({ [instance_id]: _, ...rest }) => rest);
+      // The backend writes the matching `[Launcher]` line to the console.
       if (error) {
-        queueLine(instance_id, `[Launcher] ${error}`);
         toast(error, 'error');
       } else if (code !== null && code !== 0) {
-        queueLine(instance_id, `[Launcher] El juego terminó con código ${code}.`);
-        toast(`${instanceName(instance_id)} se cerró con un error (código ${code}). Revisa la consola.`, 'error');
+        toast(tr('toast.gameCrashed', { name: instanceName(instance_id), code }), 'error');
       }
       refreshInstances();
     }),
     listen('auth-done', (updated) => {
       deviceCode.set(null);
       accounts.set(updated);
-      toast('Sesión iniciada correctamente.', 'success');
+      toast(tr('toast.signedIn'), 'success');
     }),
     // The session is shown from cache at start-up and checked in the background.
     listen('session-changed', (updated) => {
@@ -190,7 +253,7 @@ export async function init() {
     }),
     listen('session-ended', () => {
       session.set(null);
-      toast('Tu sesión de Takumi ha caducado o se ha cerrado. Vuelve a iniciar sesión.', 'error');
+      toast(tr('toast.sessionEnded'), 'error');
     }),
     listen('auth-error', (error) => {
       deviceCode.set(null);
@@ -206,6 +269,11 @@ export async function init() {
     attempt(invoke('get_session')),
     refreshInstances(),
   ]);
+  // The language lives in settings.json (the backend writes its messages in it too); the first time,
+  // the system's.
+  const language = settings?.settings.language ?? detectLanguage();
+  await setLocale(language);
+  if (!settings?.settings.language) invoke('set_language', { language }).catch(() => {});
   if (info) appInfo.set(info);
   session.set(current ?? null);
   // Not awaited: the update notice must never delay startup.
@@ -222,6 +290,17 @@ export async function init() {
       return next;
     });
   }
+  // A release published on the website shows up without reopening the launcher: every 30 s while the window
+  // is visible and signed in, and right away when the window is focused again.
+  const refreshIfSignedIn = () => {
+    if (get(session) && document.visibilityState === 'visible') refreshPrivate();
+  };
+  setInterval(refreshIfSignedIn, 30_000);
+  window.addEventListener('focus', refreshIfSignedIn);
+  document.addEventListener('visibilitychange', refreshIfSignedIn);
+  void checkWeb();
+  window.addEventListener('online', () => checkWeb());
+  window.addEventListener('offline', () => checkWeb());
   // Sign-in, sign-out and a renamed Takumi account all change the offline profile.
   let lastUser = current?.username ?? null;
   session.subscribe((value) => {

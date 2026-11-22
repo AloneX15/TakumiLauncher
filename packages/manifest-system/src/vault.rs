@@ -24,10 +24,10 @@ const LAST: u32 = 0x8000_0000;
 
 #[derive(Error, Debug)]
 pub enum VaultError {
-    #[error("Clave del almacén no válida.")]
+    #[error("{}", types::t!("Clave del almacén no válida.", "Invalid vault key."))]
     BadKey,
 
-    #[error("Archivo cifrado dañado o de otra clave.")]
+    #[error("{}", types::t!("Archivo cifrado dañado o de otra clave.", "Encrypted file damaged or from another key."))]
     Corrupt,
 
     #[error(transparent)]

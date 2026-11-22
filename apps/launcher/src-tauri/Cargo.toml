@@ -20,6 +20,8 @@ chrono = { workspace = true }
 zip.workspace = true
 base64 = "0.22"
 md5 = { package = "md-5", version = "0.10" }
+sha2.workspace = true
+hex.workspace = true
 
 # Shared libraries
 types.workspace = true
@@ -29,6 +31,21 @@ minecraft-resolver.workspace = true
 instance-manager.workspace = true
 manifest-system.workspace = true
 telemetry.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Same versions Tauri's WebView (wry 0.24) uses: suspend the WebView while minimized.
+webview2-com = "0.19"
+windows = { version = "0.39", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
 
 [features]
 # Enabled by `cargo tauri build`; embeds the frontend instead of using the dev server.

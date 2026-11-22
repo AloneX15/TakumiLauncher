@@ -4,6 +4,7 @@
   import { compactNumber, megabytes } from '../lib/format.js';
   import { attempt, refreshInstances, toast } from '../lib/stores.js';
   import Modal from './Modal.svelte';
+  import { t } from '../lib/i18n.js';
 
   const dispatch = createEventDispatcher();
 
@@ -15,7 +16,8 @@
   let unlisten = () => {};
 
   $: scheduleSearch(query);
-  $: fraction = progress && progress.bytes_total > 0 ? progress.bytes_done / progress.bytes_total : null;
+  $: fraction =
+    progress && progress.bytes_total > 0 ? progress.bytes_done / progress.bytes_total : null;
 
   onMount(async () => {
     unlisten = await listen('modpack-progress', (p) => (progress = p));
@@ -39,7 +41,7 @@
     try {
       const instance = await invoke(command, args);
       await refreshInstances();
-      toast(`Instancia «${instance.name}» creada.`, 'success');
+      toast($t('instanceSettings.duplicated', { name: instance.name }), 'success');
       dispatch('close');
     } catch (error) {
       toast(error, 'error');
@@ -48,7 +50,7 @@
   }
 
   async function fromFile() {
-    const path = await pickFile('Modpack de Modrinth', ['mrpack']);
+    const path = await pickFile($t('modpack.file'), ['mrpack']);
     if (path) run(path.split(/[\\/]/).pop(), 'import_modpack', { path });
   }
 
@@ -56,26 +58,33 @@
   const close = () => !installing && dispatch('close');
 </script>
 
-<Modal title="Instalar modpack" on:close={close}>
+<Modal title={$t('instances.installModpack')} on:close={close}>
   {#if installing}
     <div class="progress">
-      <p>Instalando <strong>{installing}</strong>…</p>
+      <p>{$t('modpack.installing')} <strong>{installing}</strong>…</p>
       <div class="bar" class:indeterminate={fraction === null}>
         <div class="fill" style:width={`${(fraction ?? 0) * 100}%`} />
       </div>
       <p class="muted small">
         {#if progress && progress.files_total > 0}
-          {progress.files_done} / {progress.files_total} archivos
-          {#if progress.bytes_total > 0}· {megabytes(progress.bytes_done)} / {megabytes(progress.bytes_total)}{/if}
+          {$t('modpack.files', { done: progress.files_done, total: progress.files_total })}
+          {#if progress.bytes_total > 0}· {megabytes(progress.bytes_done)} / {megabytes(
+              progress.bytes_total,
+            )}{/if}
         {:else}
-          Preparando…
+          {$t('stage.metadata')}
         {/if}
       </p>
     </div>
   {:else}
     <div class="row top">
-      <input bind:value={query} placeholder="Buscar modpacks en Modrinth…" spellcheck="false" />
-      <button on:click={fromFile}>Desde archivo…</button>
+      <input
+        aria-label={$t('modpack.search')}
+        bind:value={query}
+        placeholder={`${$t('modpack.search')}…`}
+        spellcheck="false"
+      />
+      <button on:click={fromFile}>{$t('modpack.fromFile')}</button>
     </div>
     <div class="results">
       {#if results}
@@ -89,22 +98,23 @@
             <div class="text">
               <div class="title">{hit.title}</div>
               <div class="muted small clamp">{hit.description}</div>
-              <div class="muted small">{compactNumber(hit.downloads)} descargas</div>
+              <div class="muted small">{$t('content.downloads', { count: hit.downloads, n: compactNumber(hit.downloads) })}</div>
             </div>
-            <button class="primary" on:click={() => run(hit.title, 'install_modpack', { project: hit.project_id })}>
-              Instalar
+            <button
+              class="primary"
+              on:click={() => run(hit.title, 'install_modpack', { project: hit.project_id })}
+            >
+              {$t('content.install')}
             </button>
           </div>
         {:else}
-          <p class="muted">Sin resultados.</p>
+          <p class="muted">{$t('modpack.noResults')}</p>
         {/each}
       {:else}
-        <p class="muted">Buscando…</p>
+        <p class="muted">{$t('content.searching')}</p>
       {/if}
     </div>
-    <p class="muted small note">
-      Se instala la última versión del modpack. Los de CurseForge todavía no son compatibles.
-    </p>
+    <p class="muted small note">{$t('modpack.note')}</p>
   {/if}
 </Modal>
 
@@ -121,7 +131,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    height: 340px;
+    height: clamp(140px, 42dvh, 340px);
     overflow-y: auto;
     margin: 0 -6px;
     padding: 0 6px;
@@ -196,6 +206,24 @@
   .indeterminate .fill {
     width: 35% !important;
     animation: slide 1.1s ease-in-out infinite;
+  }
+  @media (max-width: 480px) {
+    .top {
+      flex-wrap: wrap;
+    }
+    .top > button {
+      width: 100%;
+    }
+    .hit {
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .text {
+      flex-basis: calc(100% - 60px);
+    }
+    .hit > button {
+      width: 100%;
+    }
   }
 
   @keyframes slide {

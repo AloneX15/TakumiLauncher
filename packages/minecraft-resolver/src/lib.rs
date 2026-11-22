@@ -13,13 +13,13 @@ pub use version::*;
 
 #[derive(Error, Debug)]
 pub enum ResolverError {
-    #[error("Versión no encontrada: {0}")]
+    #[error("{}", types::t!("Versión no encontrada: {e}", "Version not found: {e}", e = .0))]
     VersionNotFound(String),
 
-    #[error("Error de red: {0}")]
+    #[error("{}", types::t!("Error de red: {e}", "Network error: {e}", e = .0))]
     NetworkError(String),
 
-    #[error("Metadatos no válidos: {0}")]
+    #[error("{}", types::t!("Metadatos no válidos: {e}", "Invalid metadata: {e}", e = .0))]
     ParseError(String),
 }
 

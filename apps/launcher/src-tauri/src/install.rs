@@ -95,7 +95,7 @@ pub async fn prepare(
         .downloads
         .as_ref()
         .and_then(|d| d.client.as_ref())
-        .context("Esta versión no incluye un cliente descargable.")?;
+        .context(types::t!("Esta versión no incluye un cliente descargable.", "This version doesn't include a downloadable client."))?;
     let version = &instance.minecraft_version;
     let client_jar = state.versions_dir().join(version).join(format!("{version}.jar"));
     jobs.push(
@@ -138,9 +138,9 @@ pub async fn prepare(
     let asset_ref = info
         .asset_index
         .as_ref()
-        .context("Esta versión no declara un índice de recursos.")?;
+        .context(types::t!("Esta versión no declara un índice de recursos.", "This version doesn't declare an asset index."))?;
     if !is_safe_file_name(&asset_ref.id) {
-        bail!("Índice de recursos no válido: {}", asset_ref.id);
+        bail!(types::t!("Índice de recursos no válido: {id}", "Invalid asset index: {id}", id = asset_ref.id));
     }
     let index_path = assets_dir.join("indexes").join(format!("{}.json", asset_ref.id));
     let index_job = DownloadJob::new(&asset_ref.url, &index_path)
@@ -216,7 +216,7 @@ pub async fn prepare(
         Some(path) => {
             let path = PathBuf::from(path.trim());
             if !path.is_file() {
-                bail!("No se encuentra el ejecutable de Java configurado: {}", path.display());
+                bail!(types::t!("No se encuentra el ejecutable de Java configurado: {p}", "The configured Java executable can't be found: {p}", p = path.display()));
             }
             path
         }
@@ -257,7 +257,7 @@ pub async fn prepare(
 async fn resolve_version(state: &AppState, instance: &Instance, repair: bool) -> anyhow::Result<VersionInfo> {
     let version = &instance.minecraft_version;
     if !is_safe_file_name(version) {
-        bail!("Versión de Minecraft no válida: {version}");
+        bail!(types::t!("Versión de Minecraft no válida: {v}", "Invalid Minecraft version: {v}", v = version));
     }
     let vanilla = load_vanilla_version(state, version, repair).await?;
 
@@ -267,7 +267,7 @@ async fn resolve_version(state: &AppState, instance: &Instance, repair: bool) ->
     let loader_version = instance
         .mod_loader_version
         .as_deref()
-        .context("La instancia no tiene versión del cargador de mods.")?;
+        .context(types::t!("La instancia no tiene versión del cargador de mods.", "The instance has no mod loader version."))?;
     let kind = match source {
         LoaderSource::Profile(kind) => kind,
         LoaderSource::Installer(family) => {
@@ -277,7 +277,7 @@ async fn resolve_version(state: &AppState, instance: &Instance, repair: bool) ->
     };
     let id = kind.profile_id(version, loader_version);
     if !is_safe_file_name(&id) {
-        bail!("Versión del cargador no válida: {loader_version}");
+        bail!(types::t!("Versión del cargador no válida: {v}", "Invalid loader version: {v}", v = loader_version));
     }
 
     let path = state.versions_dir().join(&id).join(format!("{id}.json"));
@@ -290,7 +290,7 @@ async fn resolve_version(state: &AppState, instance: &Instance, repair: bool) ->
         Some(profile) => profile,
         None => {
             let text = fetch_text(state.http(), &kind.profile_url(version, loader_version)).await?;
-            let profile: VersionInfo = serde_json::from_str(&text).context("Perfil del cargador de mods no válido.")?;
+            let profile: VersionInfo = serde_json::from_str(&text).context(types::t!("Perfil del cargador de mods no válido.", "Invalid mod loader profile."))?;
             write_atomic(&path, text.as_bytes())?;
             profile
         }
@@ -319,7 +319,7 @@ async fn load_vanilla_version(state: &AppState, version: &str, repair: bool) -> 
             |_| {},
         )
         .await?;
-    serde_json::from_str(&tokio::fs::read_to_string(&path).await?).context("Metadatos de versión no válidos.")
+    serde_json::from_str(&tokio::fs::read_to_string(&path).await?).context(types::t!("Metadatos de versión no válidos.", "Invalid version metadata."))
 }
 
 /// Legacy versions read assets by name instead of by hash. Returns the
@@ -403,7 +403,7 @@ async fn ensure_java_runtime(
     repair: bool,
 ) -> anyhow::Result<PathBuf> {
     if !is_safe_file_name(component) {
-        bail!("Componente de Java no válido: {component}");
+        bail!(types::t!("Componente de Java no válido: {c}", "Invalid Java component: {c}", c = component));
     }
     let dir = state.runtimes_dir().join(component);
     let executable = dir.join(java_executable_path());
@@ -413,15 +413,15 @@ async fn ensure_java_runtime(
     }
 
     sink.status("java", None);
-    const MANUAL: &str = "Indica la ruta de un Java instalado en Ajustes.";
+    let manual = types::t!("Indica la ruta de un Java instalado en Ajustes.", "Set the path of an installed Java in Settings.");
     let platform =
-        java_runtime_platform().with_context(|| format!("No hay Java automático para este sistema. {MANUAL}"))?;
+        java_runtime_platform().with_context(|| types::t!("No hay Java automático para este sistema. {manual}", "There's no automatic Java for this system. {manual}", manual = manual))?;
     let index: JavaRuntimeIndex = fetch_json(state.http(), JAVA_RUNTIME_URL).await?;
     let entry = index
         .get(platform)
         .and_then(|components| components.get(component))
         .and_then(|releases| releases.first())
-        .with_context(|| format!("Mojang no publica {component} para {platform}. {MANUAL}"))?;
+        .with_context(|| types::t!("Mojang no publica {component} para {platform}. {manual}", "Mojang doesn't publish {component} for {platform}. {manual}", component = component, platform = platform, manual = manual))?;
     let manifest: JavaRuntimeManifest = fetch_json(state.http(), &entry.manifest.url).await?;
 
     let mut jobs = Vec::new();
@@ -466,7 +466,7 @@ async fn ensure_java_runtime(
     finish_runtime_install(&executables, &links)?;
 
     if !executable.is_file() {
-        bail!("La instalación de Java está incompleta ({component}).");
+        bail!(types::t!("La instalación de Java está incompleta ({c}).", "The Java installation is incomplete ({c}).", c = component));
     }
     tokio::fs::write(&marker, b"").await?;
     Ok(executable)

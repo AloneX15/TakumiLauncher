@@ -44,8 +44,8 @@
         "title": "TakumiLauncher",
         "width": 1120,
         "height": 720,
-        "minWidth": 920,
-        "minHeight": 600,
+        "minWidth": 360,
+        "minHeight": 480,
         "resizable": true
       }
     ]

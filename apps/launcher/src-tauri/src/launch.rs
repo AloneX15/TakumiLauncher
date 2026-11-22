@@ -5,8 +5,11 @@ use crate::install::{self, Prepared};
 use crate::private_instances::{self, LiveOutcome, Synced};
 use crate::private_runtime::{self as runtime, MaterializeError, Materialized};
 use crate::session;
-use crate::settings::{Settings, MIN_MEMORY_MB};
+use crate::settings::Settings;
+use crate::skins_mod;
 use crate::state::AppState;
+use crate::tuning::{self, Tuning};
+use crate::{gpu_preference, system_info};
 use anyhow::{bail, Context};
 use download_manager::DownloadProgress;
 use minecraft_resolver::{build_arguments, Env};
@@ -17,7 +20,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
 use tokio::sync::oneshot;
-use types::Instance;
+use types::{Instance, ModLoader};
 use uuid::Uuid;
 
 pub const CANCELLED: &str = "Cancelado";
@@ -62,7 +65,7 @@ pub async fn run(
     loop {
         match run_once(state, id, &mut stop, sink).await? {
             Exit::Code(code) => return Ok(code),
-            Exit::Restart => sink.log("[Takumi] Reiniciando para aplicar la actualización obligatoria…".into()),
+            Exit::Restart => sink.log(types::t!("[Takumi] Reiniciando para aplicar la actualización obligatoria…", "[Takumi] Restarting to apply the mandatory update…").into()),
         }
     }
 }
@@ -90,7 +93,7 @@ async fn run_once(
 
     let prepare = async {
         sink.status("auth", None);
-        let auth = accounts::launch_auth(state, &settings).await?;
+        let auth = accounts::launch_auth(state).await?;
         let prepared = install::prepare(state, &instance, &settings, sink, false).await?;
         anyhow::Ok((auth, prepared))
     };
@@ -108,7 +111,7 @@ async fn run_once(
         let version = synced.manifest.version;
         let request = runtime::request_ticket(state, id, &token, &auth.uuid, &auth.username, version);
         ticket = Some(tokio::select! {
-            result = request => result.map_err(|e| e.context("No se pudo obtener el pase de entrada del evento"))?,
+            result = request => result.map_err(|e| e.context(types::t!("No se pudo obtener el pase de entrada del evento", "Couldn't get the event entry pass")))?,
             _ = &mut *stop => bail!(CANCELLED),
         });
         runtime::ensure_safe_signal_dir(&prepared.game_dir)?;
@@ -123,10 +126,31 @@ async fn run_once(
         });
     }
 
+    // Takumi Skins (instances with a mod loader): the mod jar and a token so it works only from this launcher.
+    let skins = tokio::select! {
+        skins = skins_mod::prepare(state, &instance, &auth, &prepared.game_dir, sink) => skins,
+        _ = &mut *stop => bail!(CANCELLED),
+    };
+
     sink.status("starting", None);
+    // The PC is read now, not kept around: a few system queries, microseconds.
+    let profile = system_info::read(true);
+    let game = tuning::GameProfile {
+        loader: instance.mod_loader,
+        mod_count: tuning::count_mods(&prepared.game_dir),
+    };
+    let tuning = tuning::plan(&profile, &game, &settings, instance.settings.memory_mb);
+    let dedicated_gpu = gpu_preference::apply(
+        &state.runtimes_dir(),
+        &prepared.java,
+        profile.hybrid_graphics,
+        settings.prefer_dedicated_gpu,
+    );
+    sink.log(describe_tuning(&tuning, &profile, &game, dedicated_gpu));
+
     let mut command = Command::new(&prepared.java);
     command
-        .args(launch_arguments(&instance, &settings, &auth, &prepared)?)
+        .args(launch_arguments(&instance, &settings, &auth, &prepared, &tuning)?)
         .current_dir(&prepared.game_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -136,6 +160,12 @@ async fn run_once(
         command
             .env("TAKUMI_GATE_TICKET", ticket)
             .env("TAKUMI_INSTANCE_VERSION", synced.manifest.version.to_string());
+    }
+    if let Some(skins) = &skins {
+        // Read by the Takumi Skins mod; also kept off the command line.
+        command
+            .env("TAKUMI_SKINS_TOKEN", &skins.token)
+            .env("TAKUMI_WEB_URL", &skins.web_url);
     }
     #[cfg(windows)]
     {
@@ -152,7 +182,7 @@ async fn run_once(
 
     let mut child = command
         .spawn()
-        .with_context(|| format!("No se pudo iniciar Java ({})", prepared.java.display()))?;
+        .with_context(|| types::t!("No se pudo iniciar Java ({java})", "Couldn't start Java ({java})", java = prepared.java.display()))?;
 
     instance.last_played = Some(chrono::Utc::now());
     if let Err(error) = state.instances.save(&mut instance) {
@@ -240,9 +270,10 @@ async fn materialize_with_retry(
         match result {
             Ok(materialized) => return Ok(materialized),
             Err(MaterializeError::Corrupt(list)) if attempt == 0 => {
-                sink.log(format!(
-                    "[Takumi] {} archivos de la instancia estaban dañados; se descargan de nuevo.",
-                    list.len()
+                sink.log(types::t!(
+                    "[Takumi] {n} archivos de la instancia estaban dañados; se descargan de nuevo.",
+                    "[Takumi] {n} instance files were damaged; downloading them again.",
+                    n = list.len()
                 ));
                 let token = session::api_token(state)?;
                 private_instances::download_and_seal(
@@ -258,7 +289,7 @@ async fn materialize_with_retry(
                 .await?;
             }
             Err(MaterializeError::Corrupt(_)) => {
-                bail!("Los archivos de la instancia siguen dañados tras descargarlos de nuevo.")
+                bail!(types::t!("Los archivos de la instancia siguen dañados tras descargarlos de nuevo.", "The instance files are still damaged after downloading them again."))
             }
             Err(MaterializeError::Other(error)) => return Err(error),
         }
@@ -298,8 +329,11 @@ async fn watch_live(
         }
         if seconds == 300 && !locked {
             sink.log(
-                "[Takumi] Esta instancia no incluye Takumi Gate: la carpeta de mods no se puede bloquear mientras juegas."
-                    .into(),
+                types::t!(
+                    "[Takumi] Esta instancia no incluye Takumi Gate: la carpeta de mods no se puede bloquear mientras juegas.",
+                    "[Takumi] This instance doesn't include Takumi Gate: the mods folder can't be locked while you play."
+                )
+                .into(),
             );
         }
         if !seconds.is_multiple_of(LIVE_POLL_SECS) {
@@ -326,13 +360,15 @@ async fn watch_live(
                     if let Err(error) = runtime::write_signal(game_dir, runtime::RELOAD_FILE, &signal) {
                         tracing::warn!("no se pudo avisar al juego: {error:#}");
                     }
-                    sink.log(format!(
-                        "[Takumi] Versión {version} aplicada en directo (packs de recursos)."
+                    sink.log(types::t!(
+                        "[Takumi] Versión {version} aplicada en directo (packs de recursos).",
+                        "[Takumi] Version {version} applied live (resource packs).",
+                        version = version
                     ));
                     continue;
                 }
                 Ok((_, LiveOutcome::NeedsRestart)) => {}
-                Err(error) => sink.log(format!("[Takumi] No se pudo aplicar la versión en directo: {error:#}")),
+                Err(error) => sink.log(types::t!("[Takumi] No se pudo aplicar la versión en directo: {error:#}", "[Takumi] Couldn't apply the version live: {error:#}", error = error)),
             }
         }
 
@@ -347,9 +383,10 @@ async fn watch_live(
             tracing::warn!("no se pudo avisar al juego: {error:#}");
         }
         sink.private_update(notice);
-        sink.log(format!(
-            "[Takumi] Hay una actualización obligatoria (versión {}). Reinicia el juego para evitar errores.",
-            status.version
+        sink.log(types::t!(
+            "[Takumi] Hay una actualización obligatoria (versión {v}). Reinicia el juego para evitar errores.",
+            "[Takumi] A mandatory update is available (version {v}). Restart the game to avoid errors.",
+            v = status.version
         ));
     }
 }
@@ -360,12 +397,13 @@ fn launch_arguments(
     settings: &Settings,
     auth: &LaunchAuth,
     prepared: &Prepared,
+    tuning: &Tuning,
 ) -> anyhow::Result<Vec<String>> {
     let info = &prepared.info;
     let main_class = info
         .main_class
         .clone()
-        .context("La versión no declara clase principal.")?;
+        .context(types::t!("La versión no declara clase principal.", "The version doesn't declare a main class."))?;
     let separator = if cfg!(windows) { ";" } else { ":" };
     let classpath = prepared
         .classpath
@@ -422,11 +460,7 @@ fn launch_arguments(
     }
     let arguments = build_arguments(info, &env, &vars);
 
-    let memory = instance
-        .settings
-        .memory_mb
-        .unwrap_or(settings.memory_mb)
-        .max(MIN_MEMORY_MB);
+    let memory = tuning.heap_mb;
     let extra_jvm = instance
         .settings
         .jvm_args
@@ -436,7 +470,7 @@ fn launch_arguments(
 
     let mut args = vec![format!("-Xmx{memory}M")];
     if settings.optimize_game {
-        args.extend(performance_jvm_args(memory, extra_jvm));
+        args.extend(performance_jvm_args(memory, tuning.initial_heap_mb, extra_jvm));
     }
     // After the tuning, so the user's own arguments win.
     args.extend(extra_jvm.split_whitespace().map(str::to_string));
@@ -468,20 +502,70 @@ fn launch_arguments(
     Ok(args)
 }
 
+/// One console line saying what the launcher chose for this PC, e.g.
+/// `[Launcher] Memoria para el juego: 4 GB (automática · 16 GB de RAM · Fabric con 42 mods) · gráfica dedicada: NVIDIA GeForce RTX 3060`.
+fn describe_tuning(
+    tuning: &Tuning,
+    profile: &system_info::SystemProfile,
+    game: &tuning::GameProfile,
+    dedicated_gpu: bool,
+) -> String {
+    use types::t;
+    let size = tuning::format_gb(tuning.heap_mb);
+    let mut line = t!("[Launcher] Memoria para el juego: {size}", "[Launcher] Game memory: {size}", size = size);
+    let mut why = vec![match tuning.source {
+        tuning::HeapSource::Auto => t!("automática", "automatic").to_string(),
+        tuning::HeapSource::Manual => t!("manual", "manual").to_string(),
+        tuning::HeapSource::Instance => t!("ajuste de la instancia", "instance setting").to_string(),
+    }];
+    if profile.total_ram_mb > 0 {
+        let ram = tuning::format_gb(round_gb(profile.total_ram_mb));
+        why.push(t!("{ram} de RAM", "{ram} RAM", ram = ram));
+    }
+    if game.loader != ModLoader::Vanilla {
+        why.push(t!("{loader:?} con {n} mods", "{loader:?} with {n} mods", loader = game.loader, n = game.mod_count));
+    }
+    line.push_str(&format!(" ({})", why.join(" · ")));
+    if tuning.heap_mb > tuning.ceiling_mb {
+        let max = tuning::format_gb(tuning.ceiling_mb);
+        line.push_str(&t!(
+            ". Es más de lo recomendable para este PC ({max}); Windows podría ir lento",
+            ". That's more than recommended for this PC ({max}); Windows may slow down",
+            max = max
+        ));
+    }
+    if tuning.low_free_memory {
+        line.push_str(t!(
+            ". Hay poca memoria libre: cierra otros programas si el juego va a tirones",
+            ". Free memory is low: close other programs if the game stutters"
+        ));
+    }
+    if dedicated_gpu {
+        if let Some(gpu) = profile.main_gpu() {
+            line.push_str(&t!(" · gráfica dedicada: {gpu}", " · dedicated GPU: {gpu}", gpu = gpu.name));
+        }
+    }
+    line
+}
+
+/// Total RAM as Windows reports it (15.8 GB) shown as the installed size (16 GB).
+fn round_gb(mb: u64) -> u32 {
+    (((mb as f64) / 1024.0).round() as u32) * 1024
+}
+
 /// JVM tuning for the game client, skipping whatever the user set themselves.
 ///
 /// The garbage collector settings are the ones the official launcher uses:
 /// G1 with a larger young generation and big regions, which keeps collections
 /// short and avoids "humongous" allocations for chunk and texture data.
-fn performance_jvm_args(memory_mb: u32, user_args: &str) -> Vec<String> {
+fn performance_jvm_args(memory_mb: u32, initial_mb: u32, user_args: &str) -> Vec<String> {
     let user: Vec<&str> = user_args.split_whitespace().collect();
     let mut args = Vec::new();
 
     if !user.iter().any(|arg| arg.starts_with("-Xms")) {
-        // Commit half the heap up front (at least 1 GiB) instead of growing it
+        // Commit part of the heap up front (see 	uning::plan) instead of growing it
         // from the JVM default through a series of early collections.
-        let initial = (memory_mb / 2).max(1024).min(memory_mb);
-        args.push(format!("-Xms{initial}M"));
+        args.push(format!("-Xms{initial_mb}M"));
     }
 
     let picks_collector = user
@@ -585,8 +669,9 @@ impl LogCleaner {
 mod tests {
     use super::*;
     use minecraft_resolver::VersionInfo;
+    use crate::settings::MemoryMode;
     use std::path::PathBuf;
-    use types::{InstanceSettings, ModLoader};
+    use types::InstanceSettings;
 
     #[test]
     fn log_cleaner_unwraps_xml_events() {
@@ -658,13 +743,28 @@ mod tests {
             game_assets_dir: PathBuf::from("root/assets/virtual/17"),
             logging_argument: Some("-Dlog4j.configurationFile=client.xml".into()),
         };
-        (instance, Settings::default(), auth, prepared)
+        let settings = Settings { memory_mode: Some(MemoryMode::Manual), ..Settings::default() };
+        (instance, settings, auth, prepared)
+    }
+
+    fn args_for(instance: &Instance, settings: &Settings, auth: &LaunchAuth, prepared: &Prepared) -> Vec<String> {
+        let pc = system_info::SystemProfile {
+            total_ram_mb: 32 * 1024,
+            available_ram_mb: 24 * 1024,
+            logical_cpus: 8,
+            gpus: vec![],
+            hybrid_graphics: false,
+            laptop: false,
+        };
+        let game = tuning::GameProfile { loader: instance.mod_loader, mod_count: 0 };
+        let tuning = tuning::plan(&pc, &game, settings, instance.settings.memory_mb);
+        launch_arguments(instance, settings, auth, prepared, &tuning).unwrap()
     }
 
     #[test]
     fn arguments_are_ordered_and_fully_substituted() {
         let (instance, settings, auth, prepared) = sample();
-        let args = launch_arguments(&instance, &settings, &auth, &prepared).unwrap();
+        let args = args_for(&instance, &settings, &auth, &prepared);
 
         assert_eq!(args[0], "-Xmx4096M");
         assert_eq!(args[1], "-Xms2048M");
@@ -699,8 +799,9 @@ mod tests {
             width: Some(1280),
             height: Some(720),
             java_path: None,
+            takumi_skins: None,
         };
-        let args = launch_arguments(&instance, &settings, &auth, &prepared).unwrap();
+        let args = args_for(&instance, &settings, &auth, &prepared);
         // The user chose a collector: only the initial heap is added.
         assert_eq!(&args[..4], ["-Xmx8192M", "-Xms4096M", "-XX:+UseZGC", "-Dfoo=bar"]);
         assert!(!args.contains(&"-XX:+UseG1GC".to_string()));
@@ -709,17 +810,17 @@ mod tests {
 
     #[test]
     fn performance_arguments_respect_user_choices() {
-        assert_eq!(performance_jvm_args(512, "")[0], "-Xms512M");
-        assert_eq!(performance_jvm_args(2048, "")[0], "-Xms1024M");
-        assert!(performance_jvm_args(2048, "").contains(&"-XX:G1HeapRegionSize=16M".to_string()));
-        assert!(!performance_jvm_args(512, "")
+        assert_eq!(performance_jvm_args(512, 512, "")[0], "-Xms512M");
+        assert_eq!(performance_jvm_args(2048, 1024, "")[0], "-Xms1024M");
+        assert!(performance_jvm_args(2048, 1024, "").contains(&"-XX:G1HeapRegionSize=16M".to_string()));
+        assert!(!performance_jvm_args(512, 512, "")
             .iter()
             .any(|a| a.contains("G1HeapRegionSize")));
-        assert!(performance_jvm_args(4096, "-Xms512M -XX:+UseShenandoahGC").is_empty());
+        assert!(performance_jvm_args(4096, 2048, "-Xms512M -XX:+UseShenandoahGC").is_empty());
 
         let (instance, mut settings, auth, prepared) = sample();
         settings.optimize_game = false;
-        let args = launch_arguments(&instance, &settings, &auth, &prepared).unwrap();
+        let args = args_for(&instance, &settings, &auth, &prepared);
         assert!(!args.iter().any(|a| a.starts_with("-Xms") || a.contains("G1")));
     }
 }

@@ -22,9 +22,19 @@ const VAULT_KEY: &str = "takumi-session";
 const LOCAL_WEB_URL: &str = "http://localhost:5173";
 const BUILD_WEB_URL: Option<&str> = option_env!("TAKUMI_WEB_URL");
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(15);
-const UNREACHABLE: &str = "No se pudo conectar con el servidor de Takumi. Comprueba tu conexión a internet.";
-const UNREACHABLE_LOCAL: &str =
-    "No se pudo conectar con la web de Takumi en local. Arráncala con «pnpm dev» en la carpeta takumi-webpage.";
+fn unreachable_remote() -> &'static str {
+    types::t!(
+        "No se pudo conectar con el servidor de Takumi. Comprueba tu conexión a internet.",
+        "Couldn't connect to the Takumi server. Check your internet connection."
+    )
+}
+
+fn unreachable_local() -> &'static str {
+    types::t!(
+        "No se pudo conectar con la web de Takumi en local. Arráncala con «pnpm dev» en la carpeta takumi-webpage.",
+        "Couldn't connect to the local Takumi website. Start it with “pnpm dev” in the takumi-webpage folder."
+    )
+}
 
 /// Base URL of the website/API: `TAKUMI_WEB_URL` at run time, then at build
 /// time, then the local dev server.
@@ -56,9 +66,9 @@ fn is_secure_web_url(url: &str) -> bool {
 pub(crate) fn unreachable() -> &'static str {
     let url = web_url();
     if url.contains("://localhost") || url.contains("://127.0.0.1") {
-        UNREACHABLE_LOCAL
+        unreachable_local()
     } else {
-        UNREACHABLE
+        unreachable_remote()
     }
 }
 
@@ -136,7 +146,7 @@ pub(crate) async fn api_error(response: reqwest::Response) -> anyhow::Error {
     let status = response.status();
     match response.json::<ApiError>().await {
         Ok(body) => anyhow!(body.error),
-        Err(_) => anyhow!("El servidor de Takumi respondió con un error ({status})."),
+        Err(_) => anyhow!(types::t!("El servidor de Takumi respondió con un error ({status}).", "The Takumi server answered with an error ({status}).", status = status)),
     }
 }
 
@@ -151,7 +161,7 @@ fn device_label() -> String {
 async fn login(state: &AppState, user: &str, password: &str) -> anyhow::Result<TakumiSession> {
     let user = user.trim();
     if user.is_empty() || password.is_empty() {
-        return Err(anyhow!("Escribe tu usuario o correo y tu contraseña."));
+        return Err(anyhow!(types::t!("Escribe tu usuario o correo y tu contraseña.", "Enter your username or email and your password.")));
     }
     let response = state
         .http()
@@ -164,7 +174,7 @@ async fn login(state: &AppState, user: &str, password: &str) -> anyhow::Result<T
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    let body: LoginResponse = response.json().await.context("Respuesta del servidor no válida.")?;
+    let body: LoginResponse = response.json().await.context(types::t!("Respuesta del servidor no válida.", "Invalid server response."))?;
     state.vault.store(VAULT_KEY, &body.token)?;
     let session = TakumiSession::from(body.user);
     session.save(&state.root)?;
@@ -253,7 +263,7 @@ pub(crate) fn api_token(state: &AppState) -> anyhow::Result<String> {
     state
         .vault
         .load(VAULT_KEY)?
-        .ok_or_else(|| anyhow!("Inicia sesión con tu cuenta Takumi para usar las instancias privadas."))
+        .ok_or_else(|| anyhow!(types::t!("Inicia sesión con tu cuenta Takumi para usar las instancias privadas.", "Sign in with your Takumi account to use private instances.")))
 }
 
 /// Whether the configured website is a local development server.
@@ -328,7 +338,7 @@ pub async fn get_news(state: AppStateRef<'_>) -> CmdResult<Vec<NewsItem>> {
     let body: NewsResponse = response
         .json()
         .await
-        .map_err(|_| "Respuesta del servidor no válida.".to_string())?;
+        .map_err(|_| types::t!("Respuesta del servidor no válida.", "Invalid server response.").to_string())?;
     Ok(body.posts)
 }
 

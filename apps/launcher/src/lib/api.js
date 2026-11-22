@@ -1,11 +1,13 @@
 // Thin wrapper over the Tauri global (enabled by `withGlobalTauri`), so the
 // UI can also be opened in a plain browser during development.
+import { tr } from './i18n.js';
+
 const tauri = window.__TAURI__;
 
 export const isTauri = Boolean(tauri);
 
 export function invoke(command, args) {
-  if (!tauri) return Promise.reject('Abre la interfaz desde la aplicación (cargo tauri dev).');
+  if (!tauri) return Promise.reject(tr('app.needsDesktop') + ' cargo tauri dev.');
   return tauri.tauri.invoke(command, args);
 }
 
