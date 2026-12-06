@@ -89,8 +89,13 @@ pub async fn fetch_vault_key(state: &AppState, id: Uuid, token: &str) -> anyhow:
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    let body: VaultKeyResponse = response.json().await.context(types::t!("Respuesta del servidor no válida.", "Invalid server response."))?;
-    let raw = BASE64.decode(body.key.trim()).context(types::t!("Clave del almacén no válida.", "Invalid vault key."))?;
+    let body: VaultKeyResponse = response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))?;
+    let raw = BASE64
+        .decode(body.key.trim())
+        .context(types::t!("Clave del almacén no válida.", "Invalid vault key."))?;
     Ok(Arc::new(VaultKey::new(&raw, &body.id)?))
 }
 
@@ -120,7 +125,10 @@ pub async fn request_ticket(
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    let body: TicketResponse = response.json().await.context(types::t!("Respuesta del servidor no válida.", "Invalid server response."))?;
+    let body: TicketResponse = response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))?;
     Ok(body.ticket)
 }
 
@@ -145,7 +153,10 @@ pub async fn fetch_status(state: &AppState, id: Uuid, token: &str, since: u32) -
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    response.json().await.context(types::t!("Respuesta del servidor no válida.", "Invalid server response."))
+    response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))
 }
 
 // ---------------------------------------------------------------- vault
@@ -309,9 +320,11 @@ pub fn decrypt_into(
             // Missing object (deleted by hand): downloaded again.
             Err(VaultError::Io(_)) if !object.is_file() => corrupt.push(file.sha256.clone()),
             Err(error) => {
-                return Err(MaterializeError::Other(
-                    anyhow::Error::from(error).context(types::t!("No se pudo preparar {p}", "Couldn't prepare {p}", p = file.path)),
-                ))
+                return Err(MaterializeError::Other(anyhow::Error::from(error).context(types::t!(
+                    "No se pudo preparar {p}",
+                    "Couldn't prepare {p}",
+                    p = file.path
+                ))))
             }
         }
     }
@@ -513,7 +526,10 @@ pub fn restart_request_age(game_dir: &Path) -> Option<u64> {
 pub fn ensure_safe_signal_dir(game_dir: &Path) -> anyhow::Result<()> {
     let dir = game_dir.join(SIGNAL_DIR);
     if dir.is_symlink() {
-        bail!(types::t!("La carpeta de señales de la instancia no es válida.", "The instance signal folder isn't valid."));
+        bail!(types::t!(
+            "La carpeta de señales de la instancia no es válida.",
+            "The instance signal folder isn't valid."
+        ));
     }
     std::fs::create_dir_all(dir)?;
     Ok(())

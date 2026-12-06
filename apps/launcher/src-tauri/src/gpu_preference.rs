@@ -19,7 +19,11 @@ pub fn apply(runtimes_dir: &Path, java: &Path, hybrid: bool, prefer_dedicated: b
     }
     let wanted = hybrid && prefer_dedicated;
     let path = java.to_string_lossy();
-    let result = if wanted { platform::set(&path) } else { platform::remove(&path) };
+    let result = if wanted {
+        platform::set(&path)
+    } else {
+        platform::remove(&path)
+    };
     if let Err(error) = result {
         tracing::warn!("no se pudo ajustar la preferencia de GPU: {error}");
         return false;
@@ -78,8 +82,7 @@ mod platform {
     }
 
     pub fn remove(executable: &str) -> Result<(), String> {
-        let status =
-            unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(KEY).as_ptr(), wide(executable).as_ptr()) };
+        let status = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(KEY).as_ptr(), wide(executable).as_ptr()) };
         match status {
             ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
             other => Err(format!("RegDeleteKeyValueW {other}")),
@@ -104,7 +107,12 @@ mod tests {
     #[test]
     fn never_touches_a_users_own_java() {
         let runtimes = Path::new(r"C:\data\runtimes");
-        assert!(!apply(runtimes, Path::new(r"C:\Program Files\Java\bin\java.exe"), true, true));
+        assert!(!apply(
+            runtimes,
+            Path::new(r"C:\Program Files\Java\bin\java.exe"),
+            true,
+            true
+        ));
     }
 
     /// Writes and removes a value for a fake executable path in the real registry.

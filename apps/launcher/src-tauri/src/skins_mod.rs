@@ -144,12 +144,22 @@ pub async fn prepare(
     match install(state, instance, game_dir).await {
         Ok(Some(file)) => tracing::info!("Takumi Skins instalado: {file}"),
         Ok(None) => {
-            tracing::info!("Takumi Skins no está disponible para {} {}", instance.minecraft_version, loader_id(instance.mod_loader)?);
+            tracing::info!(
+                "Takumi Skins no está disponible para {} {}",
+                instance.minecraft_version,
+                loader_id(instance.mod_loader)?
+            );
             return None;
         }
         Err(error) => {
             tracing::warn!("no se pudo instalar Takumi Skins: {error:#}");
-            sink.log(types::t!("[Takumi] No se pudo instalar Takumi Skins: esta vez no se verán las skins de Takumi.", "[Takumi] Couldn't install Takumi Skins: Takumi skins won't show this time.").into());
+            sink.log(
+                types::t!(
+                    "[Takumi] No se pudo instalar Takumi Skins: esta vez no se verán las skins de Takumi.",
+                    "[Takumi] Couldn't install Takumi Skins: Takumi skins won't show this time."
+                )
+                .into(),
+            );
             return None;
         }
     }
@@ -160,7 +170,10 @@ pub async fn prepare(
         }
     }
     match game_token(state, &api).await {
-        Ok(token) => Some(GameSkins { token, web_url: session::web_url() }),
+        Ok(token) => Some(GameSkins {
+            token,
+            web_url: session::web_url(),
+        }),
         Err(error) => {
             tracing::warn!("sin token de Takumi Skins: {error:#}");
             None
@@ -176,12 +189,18 @@ async fn install(state: &AppState, instance: &Instance, game_dir: &Path) -> anyh
         return Ok(None);
     };
     if !valid(jar) {
-        bail!(types::t!("El índice de Takumi Skins tiene una entrada no válida ({f}).", "The Takumi Skins index has an invalid entry ({f}).", f = jar.file));
+        bail!(types::t!(
+            "El índice de Takumi Skins tiene una entrada no válida ({f}).",
+            "The Takumi Skins index has an invalid entry ({f}).",
+            f = jar.file
+        ));
     }
     let mods = game_dir.join("mods");
     std::fs::create_dir_all(&mods).with_context(|| format!("no se pudo crear {}", mods.display()))?;
     // verify_existing: a jar with another hash (old version, modified file) is downloaded again.
-    let job = DownloadJob::new(&jar.url, mods.join(&jar.file)).sha256(jar.sha256.clone()).verify_existing(true);
+    let job = DownloadJob::new(&jar.url, mods.join(&jar.file))
+        .sha256(jar.sha256.clone())
+        .verify_existing(true);
     state.downloader.download(&job).await?;
     remove_jars(&mods, Some(&jar.file));
     Ok(Some(jar.file.clone()))
@@ -211,7 +230,10 @@ pub async fn takumi_skins_support(
     if loader_id(loader).is_none() {
         return Ok(Some(false));
     }
-    Ok(load_index(&state).await.ok().map(|index| pick(&index, loader, &version).is_some()))
+    Ok(load_index(&state)
+        .await
+        .ok()
+        .map(|index| pick(&index, loader, &version).is_some()))
 }
 
 fn index_url() -> String {
@@ -245,9 +267,17 @@ async fn load_index(state: &AppState) -> anyhow::Result<Index> {
             }
             Ok(index)
         }
-        Ok(_) => bail!(types::t!("Formato de índice de Takumi Skins no soportado.", "Unsupported Takumi Skins index format.")),
+        Ok(_) => bail!(types::t!(
+            "Formato de índice de Takumi Skins no soportado.",
+            "Unsupported Takumi Skins index format."
+        )),
         Err(error) => {
-            let text = std::fs::read(&cache).map_err(|_| error.context(types::t!("No se pudo descargar el índice de Takumi Skins.", "Couldn't download the Takumi Skins index.")))?;
+            let text = std::fs::read(&cache).map_err(|_| {
+                error.context(types::t!(
+                    "No se pudo descargar el índice de Takumi Skins.",
+                    "Couldn't download the Takumi Skins index."
+                ))
+            })?;
             Ok(serde_json::from_slice(&text)?)
         }
     }
@@ -272,7 +302,10 @@ async fn game_token(state: &AppState, api: &str) -> anyhow::Result<String> {
     }
     let token = response.json::<TokenResponse>().await?.token;
     if !token.starts_with("sktk_") || token.len() > 100 {
-        bail!(types::t!("La web devolvió un token de skins no válido.", "The website returned an invalid skins token."));
+        bail!(types::t!(
+            "La web devolvió un token de skins no válido.",
+            "The website returned an invalid skins token."
+        ));
     }
     Ok(token)
 }
@@ -311,7 +344,11 @@ mod tests {
         Index {
             format: 1,
             jars: vec![
-                jar(&["fabric", "quilt"], &["26.1", "26.1.1", "26.1.2"], "takumi_skins-fabric-0.1.0+mc26.1.2.jar"),
+                jar(
+                    &["fabric", "quilt"],
+                    &["26.1", "26.1.1", "26.1.2"],
+                    "takumi_skins-fabric-0.1.0+mc26.1.2.jar",
+                ),
                 jar(&["forge"], &["26.1.2"], "takumi_skins-forge-0.1.0+mc26.1.2.jar"),
                 jar(&["neoforge"], &["1.21.1"], "takumi_skins-neoforge-0.1.0+mc1.21.1.jar"),
             ],
@@ -321,9 +358,18 @@ mod tests {
     #[test]
     fn picks_by_loader_and_exact_version() {
         let index = index();
-        assert_eq!(pick(&index, ModLoader::Fabric, "26.1.1").unwrap().file, "takumi_skins-fabric-0.1.0+mc26.1.2.jar");
-        assert_eq!(pick(&index, ModLoader::Quilt, "26.1").unwrap().file, "takumi_skins-fabric-0.1.0+mc26.1.2.jar");
-        assert_eq!(pick(&index, ModLoader::Forge, "26.1.2").unwrap().file, "takumi_skins-forge-0.1.0+mc26.1.2.jar");
+        assert_eq!(
+            pick(&index, ModLoader::Fabric, "26.1.1").unwrap().file,
+            "takumi_skins-fabric-0.1.0+mc26.1.2.jar"
+        );
+        assert_eq!(
+            pick(&index, ModLoader::Quilt, "26.1").unwrap().file,
+            "takumi_skins-fabric-0.1.0+mc26.1.2.jar"
+        );
+        assert_eq!(
+            pick(&index, ModLoader::Forge, "26.1.2").unwrap().file,
+            "takumi_skins-forge-0.1.0+mc26.1.2.jar"
+        );
         assert!(pick(&index, ModLoader::Forge, "26.1.1").is_none());
         assert!(pick(&index, ModLoader::NeoForge, "1.21").is_none());
         assert!(pick(&index, ModLoader::Vanilla, "26.1.2").is_none());
@@ -331,7 +377,11 @@ mod tests {
 
     #[test]
     fn rejects_unsafe_entries() {
-        assert!(valid(&jar(&["fabric"], &["26.3"], "takumi_skins-fabric-0.1.0+mc26.3.jar")));
+        assert!(valid(&jar(
+            &["fabric"],
+            &["26.3"],
+            "takumi_skins-fabric-0.1.0+mc26.3.jar"
+        )));
         assert!(!valid(&jar(&["fabric"], &["26.3"], "../evil.jar")));
         assert!(!valid(&jar(&["fabric"], &["26.3"], "takumi_skins-..\\evil.jar")));
         assert!(!valid(&jar(&["fabric"], &["26.3"], "other-mod.jar")));
@@ -348,11 +398,16 @@ mod tests {
         // Instances saved before the option existed have no field: they keep getting the mod.
         let old: types::InstanceSettings = serde_json::from_str(r#"{"memory_mb":4096}"#).unwrap();
         assert_eq!(old.takumi_skins, None);
-        let off = types::InstanceSettings { takumi_skins: Some(false), ..Default::default() };
+        let off = types::InstanceSettings {
+            takumi_skins: Some(false),
+            ..Default::default()
+        };
         let json = serde_json::to_string(&off).unwrap();
         assert!(json.contains(r#""takumi_skins":false"#));
         assert_eq!(serde_json::from_str::<types::InstanceSettings>(&json).unwrap(), off);
-        assert!(!serde_json::to_string(&types::InstanceSettings::default()).unwrap().contains("takumi_skins"));
+        assert!(!serde_json::to_string(&types::InstanceSettings::default())
+            .unwrap()
+            .contains("takumi_skins"));
     }
 
     #[test]
@@ -360,7 +415,12 @@ mod tests {
         let mods = std::env::temp_dir().join(format!("takumi-skins-mods-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&mods);
         std::fs::create_dir_all(&mods).unwrap();
-        for name in ["takumi_skins-fabric-0.1.0+mc26.3.jar", "takumi_skins-fabric-0.0.9+mc26.3.jar", "sodium.jar", "takumi_gate-fabric-0.1.0+mc26.3.jar"] {
+        for name in [
+            "takumi_skins-fabric-0.1.0+mc26.3.jar",
+            "takumi_skins-fabric-0.0.9+mc26.3.jar",
+            "sodium.jar",
+            "takumi_gate-fabric-0.1.0+mc26.3.jar",
+        ] {
             std::fs::write(mods.join(name), b"x").unwrap();
         }
         remove_jars(&mods, Some("takumi_skins-fabric-0.1.0+mc26.3.jar"));
@@ -379,18 +439,33 @@ mod tests {
         std::fs::create_dir_all(dir.join("b".repeat(64) + ".png")).unwrap(); // a folder, never deleted
         let png = dir.join("a".repeat(64) + ".png");
         let tmp = dir.join("c".repeat(64) + ".tmp");
-        let others = [dir.join("mi-skin.png"), dir.join("D".repeat(64) + ".png"), dir.join("notas.txt")];
+        let others = [
+            dir.join("mi-skin.png"),
+            dir.join("D".repeat(64) + ".png"),
+            dir.join("notas.txt"),
+        ];
         for file in [&png, &tmp].into_iter().chain(others.iter()) {
             std::fs::write(file, b"x").unwrap();
         }
         let now = SystemTime::now();
 
         assert_eq!(prune_cache(&dir, now), 0, "recent files stay");
-        assert_eq!(prune_cache(&dir, now + Duration::from_secs(2 * 60 * 60)), 1, "the unfinished download goes");
+        assert_eq!(
+            prune_cache(&dir, now + Duration::from_secs(2 * 60 * 60)),
+            1,
+            "the unfinished download goes"
+        );
         assert!(!tmp.exists() && png.exists());
-        assert_eq!(prune_cache(&dir, now + CACHE_MAX_UNUSED + Duration::from_secs(60)), 1, "unused image goes");
+        assert_eq!(
+            prune_cache(&dir, now + CACHE_MAX_UNUSED + Duration::from_secs(60)),
+            1,
+            "unused image goes"
+        );
         assert!(!png.exists());
-        assert!(others.iter().all(|file| file.exists()), "files that are not cache entries are never touched");
+        assert!(
+            others.iter().all(|file| file.exists()),
+            "files that are not cache entries are never touched"
+        );
         assert_eq!(prune_cache(&dir.join("no-existe"), now), 0);
         std::fs::remove_dir_all(&dir).unwrap();
     }

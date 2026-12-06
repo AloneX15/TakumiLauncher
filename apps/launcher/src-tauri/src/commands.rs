@@ -136,7 +136,14 @@ pub async fn create_instance(
             Some(wanted) => available.iter().find(|v| v.version == wanted),
             None => install::default_loader_version(&available),
         };
-        let chosen = chosen.ok_or_else(|| types::t!("{loader} no está disponible para Minecraft {version}.", "{loader} is not available for Minecraft {version}.", loader = loader, version = version))?;
+        let chosen = chosen.ok_or_else(|| {
+            types::t!(
+                "{loader} no está disponible para Minecraft {version}.",
+                "{loader} is not available for Minecraft {version}.",
+                loader = loader,
+                version = version
+            )
+        })?;
         Some(chosen.version.clone())
     };
 
@@ -166,10 +173,18 @@ pub fn update_instance(
     settings: InstanceSettings,
 ) -> CmdResult<Instance> {
     if settings.width.is_some() != settings.height.is_some() {
-        return Err(types::t!("Indica el ancho y el alto de la ventana, o ninguno.", "Set both the window width and height, or neither.").into());
+        return Err(types::t!(
+            "Indica el ancho y el alto de la ventana, o ninguno.",
+            "Set both the window width and height, or neither."
+        )
+        .into());
     }
     if settings.memory_mb.is_some_and(|memory| memory < MIN_MEMORY_MB) {
-        return Err(types::t!("La memoria mínima es de {mb} MB.", "The minimum memory is {mb} MB.", mb = MIN_MEMORY_MB));
+        return Err(types::t!(
+            "La memoria mínima es de {mb} MB.",
+            "The minimum memory is {mb} MB.",
+            mb = MIN_MEMORY_MB
+        ));
     }
     let clean = |value: Option<String>| value.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
 
@@ -189,7 +204,11 @@ pub fn update_instance(
 #[tauri::command]
 pub fn delete_instance(state: AppStateRef<'_>, id: Uuid) -> CmdResult<()> {
     if state.running.lock().unwrap().contains_key(&id) {
-        return Err(types::t!("Detén el juego antes de eliminar la instancia.", "Stop the game before deleting the instance.").into());
+        return Err(types::t!(
+            "Detén el juego antes de eliminar la instancia.",
+            "Stop the game before deleting the instance."
+        )
+        .into());
     }
     state.instances.delete(id).map_err(fail)
 }
@@ -197,11 +216,19 @@ pub fn delete_instance(state: AppStateRef<'_>, id: Uuid) -> CmdResult<()> {
 #[tauri::command]
 pub fn open_instance_folder(state: AppStateRef<'_>, id: Uuid) -> CmdResult<()> {
     if state.instances.get(id).is_ok_and(|instance| instance.managed.is_some()) {
-        return Err(types::t!("Las instancias privadas no tienen carpeta accesible desde el launcher.", "Private instances have no folder you can open from the launcher.").into());
+        return Err(types::t!(
+            "Las instancias privadas no tienen carpeta accesible desde el launcher.",
+            "Private instances have no folder you can open from the launcher."
+        )
+        .into());
     }
     let dir = state.instances.game_dir(id);
     if !dir.is_dir() {
-        return Err(types::t!("La carpeta de la instancia no existe.", "The instance folder doesn't exist.").into());
+        return Err(types::t!(
+            "La carpeta de la instancia no existe.",
+            "The instance folder doesn't exist."
+        )
+        .into());
     }
     open_in_file_manager(&dir)
 }
@@ -319,9 +346,10 @@ impl LaunchSink for EventSink {
         let seq = self.app.state::<Arc<AppState>>().logs.push(self.id, line.clone());
         // A suspended UI would only pile the lines up; it fetches the console when it comes back.
         if !crate::memory::in_background() {
-            let _ = self
-                .app
-                .emit_all("launch-log", json!({ "instance_id": self.id, "line": line, "seq": seq }));
+            let _ = self.app.emit_all(
+                "launch-log",
+                json!({ "instance_id": self.id, "line": line, "seq": seq }),
+            );
         }
     }
 
@@ -340,7 +368,11 @@ pub fn launch_instance(app: AppHandle, state: AppStateRef<'_>, id: Uuid) -> CmdR
     {
         let mut running = state.running.lock().unwrap();
         if running.contains_key(&id) {
-            return Err(types::t!("Esta instancia ya está en ejecución.", "This instance is already running.").into());
+            return Err(types::t!(
+                "Esta instancia ya está en ejecución.",
+                "This instance is already running."
+            )
+            .into());
         }
         running.insert(id, Some(stop_tx));
     }
@@ -358,7 +390,11 @@ pub fn launch_instance(app: AppHandle, state: AppStateRef<'_>, id: Uuid) -> CmdR
         let payload = match result {
             Ok(code) => {
                 if let Some(code) = code.filter(|code| *code != 0) {
-                    sink.log(types::t!("[Launcher] El juego terminó con código {code}.", "[Launcher] The game exited with code {code}.", code = code));
+                    sink.log(types::t!(
+                        "[Launcher] El juego terminó con código {code}.",
+                        "[Launcher] The game exited with code {code}.",
+                        code = code
+                    ));
                 }
                 json!({ "instance_id": id, "code": code, "error": null })
             }
@@ -397,7 +433,11 @@ pub async fn repair_instance(app: AppHandle, state: AppStateRef<'_>, id: Uuid) -
     {
         let mut running = state.running.lock().unwrap();
         if running.contains_key(&id) {
-            return Err(types::t!("Esta instancia está en uso. Ciérrala antes de repararla.", "This instance is in use. Close it before repairing it.").into());
+            return Err(types::t!(
+                "Esta instancia está en uso. Ciérrala antes de repararla.",
+                "This instance is in use. Close it before repairing it."
+            )
+            .into());
         }
         running.insert(id, None);
     }
@@ -418,7 +458,11 @@ pub async fn sync_private_instance(app: AppHandle, state: AppStateRef<'_>, id: U
     {
         let mut running = state.running.lock().unwrap();
         if running.contains_key(&id) {
-            return Err(types::t!("Esta instancia está en uso. Ciérrala antes de actualizarla.", "This instance is in use. Close it before updating it.").into());
+            return Err(types::t!(
+                "Esta instancia está en uso. Ciérrala antes de actualizarla.",
+                "This instance is in use. Close it before updating it."
+            )
+            .into());
         }
         running.insert(id, None);
     }
@@ -438,7 +482,11 @@ pub fn restart_private_instance(state: AppStateRef<'_>, id: Uuid) -> CmdResult<(
     }
     let instance = state.instances.get(id).map_err(fail)?;
     if instance.managed.is_none() {
-        return Err(types::t!("Solo las instancias privadas se reinician para actualizar.", "Only private instances restart to update.").into());
+        return Err(types::t!(
+            "Solo las instancias privadas se reinician para actualizar.",
+            "Only private instances restart to update."
+        )
+        .into());
     }
     crate::private_runtime::request_restart(&state.instances.game_dir(id)).map_err(fail)
 }
@@ -462,9 +510,16 @@ pub struct SystemView {
 pub fn get_system_profile() -> SystemView {
     let profile = crate::system_info::read(true);
     let ceiling_mb = crate::tuning::ceiling_mb(profile.total_ram_mb);
-    let vanilla = crate::tuning::GameProfile { loader: ModLoader::Vanilla, mod_count: 0 };
+    let vanilla = crate::tuning::GameProfile {
+        loader: ModLoader::Vanilla,
+        mod_count: 0,
+    };
     let vanilla_mb = crate::tuning::need_mb(profile.total_ram_mb, &vanilla).min(ceiling_mb);
-    SystemView { profile, ceiling_mb, vanilla_mb }
+    SystemView {
+        profile,
+        ceiling_mb,
+        vanilla_mb,
+    }
 }
 
 /// Memory the launcher would give this instance automatically right now (for the instance settings).

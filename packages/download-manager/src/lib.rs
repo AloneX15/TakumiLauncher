@@ -355,7 +355,10 @@ impl Downloader {
         let last = urls.len() - 1;
         let mut result = Err(DownloadError::DownloadFailed(job.url.clone()));
         for (i, url) in urls.iter().enumerate() {
-            let attempt = DownloadJob { url: url.clone(), ..job.clone() };
+            let attempt = DownloadJob {
+                url: url.clone(),
+                ..job.clone()
+            };
             let retries = if i == last { self.config.retry_attempts } else { 0 };
             result = self.download_attempts(&attempt, tracker, retries).await;
             match &result {
@@ -523,7 +526,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let manager = Downloader::new(DownloadConfig::default()).unwrap();
         let file = dir.join("fabric-loader.pom");
-        let job = DownloadJob::new("https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.pom", &file);
+        let job = DownloadJob::new(
+            "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.pom",
+            &file,
+        );
         manager.download(&job).await.unwrap();
         assert!(std::fs::read_to_string(&file).unwrap().contains("fabric-loader"));
         std::fs::remove_dir_all(&dir).unwrap();

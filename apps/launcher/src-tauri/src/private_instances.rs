@@ -119,13 +119,21 @@ async fn list_remote(state: &AppState) -> anyhow::Result<Vec<RemoteInstance>> {
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    let body: InstancesResponse = response.json().await.context(types::t!("Respuesta del servidor no válida.", "Invalid server response."))?;
+    let body: InstancesResponse = response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))?;
     Ok(body.instances)
 }
 
 /// Accepts an invite link (`https://…/i/<token>`) or a bare token.
 async fn join(state: &AppState, link: &str) -> anyhow::Result<Uuid> {
-    let token = invite_token(link).ok_or_else(|| anyhow!(types::t!("Pega el enlace de invitación completo.", "Paste the full invite link.")))?;
+    let token = invite_token(link).ok_or_else(|| {
+        anyhow!(types::t!(
+            "Pega el enlace de invitación completo.",
+            "Paste the full invite link."
+        ))
+    })?;
     let api = api_token(state)?;
     let response = state
         .http()
@@ -138,7 +146,10 @@ async fn join(state: &AppState, link: &str) -> anyhow::Result<Uuid> {
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    let body: AcceptResponse = response.json().await.context(types::t!("Respuesta del servidor no válida.", "Invalid server response."))?;
+    let body: AcceptResponse = response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))?;
     Ok(body.instance_id)
 }
 
@@ -172,10 +183,16 @@ async fn public_key(state: &AppState) -> anyhow::Result<String> {
         if !response.status().is_success() {
             return Err(api_error(response).await);
         }
-        let body: KeyResponse = response.json().await.context(types::t!("Respuesta del servidor no válida.", "Invalid server response."))?;
+        let body: KeyResponse = response.json().await.context(types::t!(
+            "Respuesta del servidor no válida.",
+            "Invalid server response."
+        ))?;
         return Ok(body.public_key);
     }
-    bail!(types::t!("Esta versión del launcher no puede verificar instancias privadas (falta TAKUMI_MANIFEST_PUBKEY).", "This launcher version can't verify private instances (TAKUMI_MANIFEST_PUBKEY is missing)."))
+    bail!(types::t!(
+        "Esta versión del launcher no puede verificar instancias privadas (falta TAKUMI_MANIFEST_PUBKEY).",
+        "This launcher version can't verify private instances (TAKUMI_MANIFEST_PUBKEY is missing)."
+    ))
 }
 
 pub(crate) async fn fetch_manifest(state: &AppState, id: Uuid, token: &str) -> anyhow::Result<PrivateManifest> {
@@ -188,16 +205,25 @@ pub(crate) async fn fetch_manifest(state: &AppState, id: Uuid, token: &str) -> a
         .await
         .context(types::t!("Para jugar a una instancia privada hace falta conexión: el launcher comprueba que tienes la última versión.", "Playing a private instance needs a connection: the launcher checks that you have the latest version."))?;
     if response.status() == StatusCode::UNAUTHORIZED {
-        bail!(types::t!("La sesión de Takumi ha caducado. Vuelve a iniciar sesión.", "Your Takumi session has expired. Sign in again."));
+        bail!(types::t!(
+            "La sesión de Takumi ha caducado. Vuelve a iniciar sesión.",
+            "Your Takumi session has expired. Sign in again."
+        ));
     }
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    let body: ManifestResponse = response.json().await.context(types::t!("Respuesta del servidor no válida.", "Invalid server response."))?;
+    let body: ManifestResponse = response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))?;
     let key = public_key(state).await?;
     let manifest = manifest_system::verify_and_parse(&body.manifest, &body.signature, &key)?;
     if manifest.instance != id.to_string() {
-        bail!(types::t!("El manifiesto recibido es de otra instancia.", "The received manifest belongs to another instance."));
+        bail!(types::t!(
+            "El manifiesto recibido es de otra instancia.",
+            "The received manifest belongs to another instance."
+        ));
     }
     Ok(manifest)
 }
@@ -223,7 +249,10 @@ pub(crate) async fn sync_with_token(
         .map_err(|_| anyhow!("Loader desconocido: {}", manifest.loader))?;
 
     let existing = match state.instances.get(id) {
-        Ok(instance) if instance.managed.is_none() => bail!(types::t!("Ya existe una instancia normal con este identificador.", "A regular instance with this identifier already exists.")),
+        Ok(instance) if instance.managed.is_none() => bail!(types::t!(
+            "Ya existe una instancia normal con este identificador.",
+            "A regular instance with this identifier already exists."
+        )),
         Ok(instance) => Some(instance),
         Err(InstanceError::NotFound) => None,
         Err(error) => return Err(error.into()),
@@ -242,8 +271,14 @@ pub(crate) async fn sync_with_token(
         }
         (None, _) => {
             let available = install::loader_versions(state, loader, &manifest.minecraft).await?;
-            let chosen = install::default_loader_version(&available)
-                .ok_or_else(|| anyhow!(types::t!("{loader} no está disponible para Minecraft {mc}.", "{loader} is not available for Minecraft {mc}.", loader = loader, mc = manifest.minecraft)))?;
+            let chosen = install::default_loader_version(&available).ok_or_else(|| {
+                anyhow!(types::t!(
+                    "{loader} no está disponible para Minecraft {mc}.",
+                    "{loader} is not available for Minecraft {mc}.",
+                    loader = loader,
+                    mc = manifest.minecraft
+                ))
+            })?;
             Some(chosen.version.clone())
         }
     };
@@ -337,7 +372,10 @@ pub(crate) async fn download_and_seal(
         .downloader
         .download_all(jobs, |progress| sink.status("sync", Some(progress)))
         .await
-        .context(types::t!("No se pudieron descargar los archivos de la instancia", "Couldn't download the instance files"))?;
+        .context(types::t!(
+            "No se pudieron descargar los archivos de la instancia",
+            "Couldn't download the instance files"
+        ))?;
     let (dir, key) = (instance_dir.to_path_buf(), key.clone());
     tokio::task::spawn_blocking(move || runtime::seal_incoming(&dir, &key)).await??;
     Ok(())
@@ -400,7 +438,8 @@ fn cleanup(
     for file in manifest.files.iter().filter(|f| is_vaulted(f)) {
         let target = game_dir.join(&file.path);
         if target.is_file() {
-            std::fs::remove_file(&target).with_context(|| types::t!("No se pudo retirar {p}", "Couldn't remove {p}", p = file.path))?;
+            std::fs::remove_file(&target)
+                .with_context(|| types::t!("No se pudo retirar {p}", "Couldn't remove {p}", p = file.path))?;
         }
     }
 
@@ -411,7 +450,8 @@ fn cleanup(
         {
             let target = game_dir.join(path);
             if target.is_file() {
-                std::fs::remove_file(&target).with_context(|| types::t!("No se pudo borrar {p}", "Couldn't delete {p}", p = path))?;
+                std::fs::remove_file(&target)
+                    .with_context(|| types::t!("No se pudo borrar {p}", "Couldn't delete {p}", p = path))?;
                 removed += 1;
             }
         }
@@ -426,7 +466,8 @@ fn cleanup(
             let lower = relative.to_lowercase();
             if vaulted.contains(&lower) {
                 // A plain copy of an event file (same name, other case): never kept or quarantined.
-                std::fs::remove_file(&absolute).with_context(|| types::t!("No se pudo retirar {p}", "Couldn't remove {p}", p = relative))?;
+                std::fs::remove_file(&absolute)
+                    .with_context(|| types::t!("No se pudo retirar {p}", "Couldn't remove {p}", p = relative))?;
                 continue;
             }
             if wanted.contains(&lower) {
@@ -438,7 +479,8 @@ fn cleanup(
             }
             // Moving keeps the player's own files; fall back to deleting across drives.
             if std::fs::rename(&absolute, &target).is_err() {
-                std::fs::remove_file(&absolute).with_context(|| types::t!("No se pudo retirar {p}", "Couldn't remove {p}", p = relative))?;
+                std::fs::remove_file(&absolute)
+                    .with_context(|| types::t!("No se pudo retirar {p}", "Couldn't remove {p}", p = relative))?;
             }
             removed += 1;
         }
@@ -571,7 +613,10 @@ pub(crate) async fn live_apply(
 /// Content commands call this: private instances can only change from the website.
 pub fn ensure_editable(instance: &Instance) -> anyhow::Result<()> {
     if instance.managed.is_some() {
-        bail!(types::t!("Esta instancia privada la gestiona el organizador desde la web de Takumi; no se puede modificar aquí.", "This private instance is managed by the organizer from the Takumi website; it can't be changed here."));
+        bail!(types::t!(
+            "Esta instancia privada la gestiona el organizador desde la web de Takumi; no se puede modificar aquí.",
+            "This private instance is managed by the organizer from the Takumi website; it can't be changed here."
+        ));
     }
     Ok(())
 }
@@ -699,8 +744,12 @@ mod tests {
 
     #[test]
     fn cover_images_are_only_png_or_jpeg_and_the_cache_keeps_current_ones() {
-        assert!(image_data_url(&[0x89, b'P', b'N', b'G', 1]).unwrap().starts_with("data:image/png;base64,"));
-        assert!(image_data_url(&[0xff, 0xd8, 0xff, 0xe0]).unwrap().starts_with("data:image/jpeg;base64,"));
+        assert!(image_data_url(&[0x89, b'P', b'N', b'G', 1])
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+        assert!(image_data_url(&[0xff, 0xd8, 0xff, 0xe0])
+            .unwrap()
+            .starts_with("data:image/jpeg;base64,"));
         assert!(image_data_url(b"<svg onload=alert(1)>").is_none());
         assert!(is_sha256(&sha256_hex(b"x")));
         assert!(!is_sha256("../../etc/passwd"));

@@ -28,7 +28,10 @@ pub struct SystemProfile {
 impl SystemProfile {
     /// The GPU the game should use: the dedicated one if there is one.
     pub fn main_gpu(&self) -> Option<&Gpu> {
-        self.gpus.iter().find(|gpu| !gpu.integrated).or_else(|| self.gpus.first())
+        self.gpus
+            .iter()
+            .find(|gpu| !gpu.integrated)
+            .or_else(|| self.gpus.first())
     }
 }
 
@@ -98,12 +101,20 @@ mod platform {
             return found;
         };
         for index in 0.. {
-            let Ok(adapter) = (unsafe { factory.EnumAdapters1(index) }) else { break };
-            let Ok(desc) = (unsafe { adapter.GetDesc1() }) else { continue };
-            if desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+            let Ok(adapter) = (unsafe { factory.EnumAdapters1(index) }) else {
+                break;
+            };
+            let Ok(desc) = (unsafe { adapter.GetDesc1() }) else {
+                continue;
+            };
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 != 0 {
                 continue; // "Microsoft Basic Render Driver"
             }
-            let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+            let end = desc
+                .Description
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(desc.Description.len());
             let name = String::from_utf16_lossy(&desc.Description[..end]).trim().to_string();
             let dedicated_vram_mb = desc.DedicatedVideoMemory as u64 / (1024 * 1024);
             // The same adapter can be listed once per output.

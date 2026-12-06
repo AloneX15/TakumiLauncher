@@ -65,11 +65,13 @@ impl Settings {
             .and_then(|text| serde_json::from_str::<Self>(&text).ok())
             .map(|mut settings| {
                 // Files from before automatic memory: someone who moved the slider keeps their value.
-                settings.memory_mode.get_or_insert(if settings.memory_mb == OLD_DEFAULT_MEMORY_MB {
-                    MemoryMode::Auto
-                } else {
-                    MemoryMode::Manual
-                });
+                settings
+                    .memory_mode
+                    .get_or_insert(if settings.memory_mb == OLD_DEFAULT_MEMORY_MB {
+                        MemoryMode::Auto
+                    } else {
+                        MemoryMode::Manual
+                    });
                 settings
             })
             .unwrap_or_default()
@@ -121,8 +123,7 @@ mod tests {
 
     #[test]
     fn old_files_with_a_client_id_still_load() {
-        let settings: Settings =
-            serde_json::from_str(r#"{"memory_mb": 3072, "ms_client_id": "abc"}"#).unwrap();
+        let settings: Settings = serde_json::from_str(r#"{"memory_mb": 3072, "ms_client_id": "abc"}"#).unwrap();
         assert_eq!(settings.memory_mb, 3072);
         let saved = serde_json::to_string(&settings).unwrap();
         assert!(!saved.contains("ms_client_id"));
@@ -140,7 +141,10 @@ mod tests {
             std::fs::write(root.join(FILE), file).unwrap();
             assert_eq!(Settings::load(&root).memory_mode, Some(expected), "{file}");
         }
-        assert_eq!(Settings::load(Path::new("/nonexistent")).memory_mode(), MemoryMode::Auto);
+        assert_eq!(
+            Settings::load(Path::new("/nonexistent")).memory_mode(),
+            MemoryMode::Auto
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

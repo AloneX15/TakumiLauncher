@@ -65,7 +65,13 @@ pub async fn run(
     loop {
         match run_once(state, id, &mut stop, sink).await? {
             Exit::Code(code) => return Ok(code),
-            Exit::Restart => sink.log(types::t!("[Takumi] Reiniciando para aplicar la actualización obligatoria…", "[Takumi] Restarting to apply the mandatory update…").into()),
+            Exit::Restart => sink.log(
+                types::t!(
+                    "[Takumi] Reiniciando para aplicar la actualización obligatoria…",
+                    "[Takumi] Restarting to apply the mandatory update…"
+                )
+                .into(),
+            ),
         }
     }
 }
@@ -180,9 +186,13 @@ async fn run_once(
         command.creation_flags(CREATE_NO_WINDOW | priority);
     }
 
-    let mut child = command
-        .spawn()
-        .with_context(|| types::t!("No se pudo iniciar Java ({java})", "Couldn't start Java ({java})", java = prepared.java.display()))?;
+    let mut child = command.spawn().with_context(|| {
+        types::t!(
+            "No se pudo iniciar Java ({java})",
+            "Couldn't start Java ({java})",
+            java = prepared.java.display()
+        )
+    })?;
 
     instance.last_played = Some(chrono::Utc::now());
     if let Err(error) = state.instances.save(&mut instance) {
@@ -289,7 +299,10 @@ async fn materialize_with_retry(
                 .await?;
             }
             Err(MaterializeError::Corrupt(_)) => {
-                bail!(types::t!("Los archivos de la instancia siguen dañados tras descargarlos de nuevo.", "The instance files are still damaged after downloading them again."))
+                bail!(types::t!(
+                    "Los archivos de la instancia siguen dañados tras descargarlos de nuevo.",
+                    "The instance files are still damaged after downloading them again."
+                ))
             }
             Err(MaterializeError::Other(error)) => return Err(error),
         }
@@ -368,7 +381,11 @@ async fn watch_live(
                     continue;
                 }
                 Ok((_, LiveOutcome::NeedsRestart)) => {}
-                Err(error) => sink.log(types::t!("[Takumi] No se pudo aplicar la versión en directo: {error:#}", "[Takumi] Couldn't apply the version live: {error:#}", error = error)),
+                Err(error) => sink.log(types::t!(
+                    "[Takumi] No se pudo aplicar la versión en directo: {error:#}",
+                    "[Takumi] Couldn't apply the version live: {error:#}",
+                    error = error
+                )),
             }
         }
 
@@ -400,10 +417,10 @@ fn launch_arguments(
     tuning: &Tuning,
 ) -> anyhow::Result<Vec<String>> {
     let info = &prepared.info;
-    let main_class = info
-        .main_class
-        .clone()
-        .context(types::t!("La versión no declara clase principal.", "The version doesn't declare a main class."))?;
+    let main_class = info.main_class.clone().context(types::t!(
+        "La versión no declara clase principal.",
+        "The version doesn't declare a main class."
+    ))?;
     let separator = if cfg!(windows) { ";" } else { ":" };
     let classpath = prepared
         .classpath
@@ -512,7 +529,11 @@ fn describe_tuning(
 ) -> String {
     use types::t;
     let size = tuning::format_gb(tuning.heap_mb);
-    let mut line = t!("[Launcher] Memoria para el juego: {size}", "[Launcher] Game memory: {size}", size = size);
+    let mut line = t!(
+        "[Launcher] Memoria para el juego: {size}",
+        "[Launcher] Game memory: {size}",
+        size = size
+    );
     let mut why = vec![match tuning.source {
         tuning::HeapSource::Auto => t!("automática", "automatic").to_string(),
         tuning::HeapSource::Manual => t!("manual", "manual").to_string(),
@@ -523,7 +544,12 @@ fn describe_tuning(
         why.push(t!("{ram} de RAM", "{ram} RAM", ram = ram));
     }
     if game.loader != ModLoader::Vanilla {
-        why.push(t!("{loader:?} con {n} mods", "{loader:?} with {n} mods", loader = game.loader, n = game.mod_count));
+        why.push(t!(
+            "{loader:?} con {n} mods",
+            "{loader:?} with {n} mods",
+            loader = game.loader,
+            n = game.mod_count
+        ));
     }
     line.push_str(&format!(" ({})", why.join(" · ")));
     if tuning.heap_mb > tuning.ceiling_mb {
@@ -542,7 +568,11 @@ fn describe_tuning(
     }
     if dedicated_gpu {
         if let Some(gpu) = profile.main_gpu() {
-            line.push_str(&t!(" · gráfica dedicada: {gpu}", " · dedicated GPU: {gpu}", gpu = gpu.name));
+            line.push_str(&t!(
+                " · gráfica dedicada: {gpu}",
+                " · dedicated GPU: {gpu}",
+                gpu = gpu.name
+            ));
         }
     }
     line
@@ -668,8 +698,8 @@ impl LogCleaner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use minecraft_resolver::VersionInfo;
     use crate::settings::MemoryMode;
+    use minecraft_resolver::VersionInfo;
     use std::path::PathBuf;
     use types::InstanceSettings;
 
@@ -743,7 +773,10 @@ mod tests {
             game_assets_dir: PathBuf::from("root/assets/virtual/17"),
             logging_argument: Some("-Dlog4j.configurationFile=client.xml".into()),
         };
-        let settings = Settings { memory_mode: Some(MemoryMode::Manual), ..Settings::default() };
+        let settings = Settings {
+            memory_mode: Some(MemoryMode::Manual),
+            ..Settings::default()
+        };
         (instance, settings, auth, prepared)
     }
 
@@ -756,7 +789,10 @@ mod tests {
             hybrid_graphics: false,
             laptop: false,
         };
-        let game = tuning::GameProfile { loader: instance.mod_loader, mod_count: 0 };
+        let game = tuning::GameProfile {
+            loader: instance.mod_loader,
+            mod_count: 0,
+        };
         let tuning = tuning::plan(&pc, &game, settings, instance.settings.memory_mb);
         launch_arguments(instance, settings, auth, prepared, &tuning).unwrap()
     }

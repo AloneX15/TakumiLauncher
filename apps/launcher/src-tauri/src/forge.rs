@@ -50,7 +50,11 @@ impl Family {
     fn profile_dir(self, state: &AppState, version: &str) -> anyhow::Result<PathBuf> {
         let id = format!("{}-{version}", self.slug());
         if !is_safe_file_name(&id) {
-            bail!(types::t!("Versión del cargador no válida: {v}", "Invalid loader version: {v}", v = version));
+            bail!(types::t!(
+                "Versión del cargador no válida: {v}",
+                "Invalid loader version: {v}",
+                v = version
+            ));
         }
         Ok(state.versions_dir().join(id))
     }
@@ -154,17 +158,32 @@ pub async fn ensure_profile(state: &AppState, family: Family, version: &str) -> 
                 f = family.slug()
             )
         })?;
-    let sha1 = parse_sha1(&checksum)
-        .with_context(|| types::t!("Suma de verificación no válida para el instalador de {f}", "Invalid checksum for the {f} installer", f = family.slug()))?;
+    let sha1 = parse_sha1(&checksum).with_context(|| {
+        types::t!(
+            "Suma de verificación no válida para el instalador de {f}",
+            "Invalid checksum for the {f} installer",
+            f = family.slug()
+        )
+    })?;
     state
         .downloader
         .download(&DownloadJob::new(&url, &installer).sha1(Some(sha1)))
         .await
-        .with_context(|| types::t!("No se pudo descargar el instalador de {f} {v}", "Couldn't download the {f} {v} installer", f = family.slug(), v = version))?;
+        .with_context(|| {
+            types::t!(
+                "No se pudo descargar el instalador de {f} {v}",
+                "Couldn't download the {f} {v} installer",
+                f = family.slug(),
+                v = version
+            )
+        })?;
 
     let libraries_dir = state.libraries_dir();
     let text = tokio::task::spawn_blocking(move || unpack_installer(&installer, &dir, &libraries_dir)).await??;
-    let info = serde_json::from_str(&text).context(types::t!("Perfil del cargador de mods no válido.", "Invalid mod loader profile."))?;
+    let info = serde_json::from_str(&text).context(types::t!(
+        "Perfil del cargador de mods no válido.",
+        "Invalid mod loader profile."
+    ))?;
     // Written last: its presence marks the unpacking as complete.
     write_atomic(&json_path, text.as_bytes())?;
     Ok(info)
@@ -174,7 +193,10 @@ pub async fn ensure_profile(state: &AppState, family: Family, version: &str) -> 
 fn unpack_installer(installer: &Path, dir: &Path, libraries_dir: &Path) -> anyhow::Result<String> {
     let mut archive = zip::ZipArchive::new(std::fs::File::open(installer)?).context("Instalador corrupto.")?;
     let profile_text = read_entry(&mut archive, "install_profile.json")?;
-    let profile: Value = serde_json::from_str(&profile_text).context(types::t!("install_profile.json no válido.", "Invalid install_profile.json."))?;
+    let profile: Value = serde_json::from_str(&profile_text).context(types::t!(
+        "install_profile.json no válido.",
+        "Invalid install_profile.json."
+    ))?;
 
     let version_text = if let Some(entry) = profile["json"].as_str() {
         // Modern format: profile and libraries are separate entries.
@@ -194,7 +216,10 @@ fn unpack_installer(installer: &Path, dir: &Path, libraries_dir: &Path) -> anyho
         // Legacy format (before 1.13): one embedded profile plus the Forge jar.
         let install = &profile["install"];
         let (Some(coordinate), Some(file)) = (install["path"].as_str(), install["filePath"].as_str()) else {
-            bail!(types::t!("install_profile.json antiguo sin datos de instalación.", "Old install_profile.json without install data."));
+            bail!(types::t!(
+                "install_profile.json antiguo sin datos de instalación.",
+                "Old install_profile.json without install data."
+            ));
         };
         let relative = maven_path(coordinate)
             .filter(|p| is_safe_relative_path(p))
@@ -218,7 +243,13 @@ fn read_entry(archive: &mut zip::ZipArchive<std::fs::File>, name: &str) -> anyho
     let mut text = String::new();
     archive
         .by_name(name)
-        .with_context(|| types::t!("Falta {name} en el instalador.", "{name} is missing from the installer.", name = name))?
+        .with_context(|| {
+            types::t!(
+                "Falta {name} en el instalador.",
+                "{name} is missing from the installer.",
+                name = name
+            )
+        })?
         .read_to_string(&mut text)?;
     Ok(text)
 }
@@ -339,7 +370,11 @@ pub async fn run_processors(
                     // A file inside the installer.
                     let name = value.trim_start_matches('/');
                     if !is_safe_relative_path(name) {
-                        bail!(types::t!("Entrada de datos no válida en el instalador: {v}", "Invalid data entry in the installer: {v}", v = value));
+                        bail!(types::t!(
+                            "Entrada de datos no válida en el instalador: {v}",
+                            "Invalid data entry in the installer: {v}",
+                            v = value
+                        ));
                     }
                     let destination = data_dir.join(name);
                     write_entry(&mut archive.by_name(name)?, &destination)?;
@@ -397,7 +432,10 @@ pub async fn run_processors(
             .stderr(Stdio::piped());
         #[cfg(windows)]
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let output = command.output().await.context(types::t!("No se pudo ejecutar Java.", "Couldn't run Java."))?;
+        let output = command
+            .output()
+            .await
+            .context(types::t!("No se pudo ejecutar Java.", "Couldn't run Java."))?;
         if !output.status.success() {
             let log = String::from_utf8_lossy(&output.stderr);
             let tail: Vec<&str> = log
@@ -433,7 +471,13 @@ fn artifact_reference(value: &str, libraries_dir: &Path) -> Option<String> {
 fn library_path(coordinate: &str, libraries_dir: &Path) -> anyhow::Result<PathBuf> {
     let relative = maven_path(coordinate)
         .filter(|p| is_safe_relative_path(p))
-        .with_context(|| types::t!("Coordenada de librería no válida: {c}", "Invalid library coordinate: {c}", c = coordinate))?;
+        .with_context(|| {
+            types::t!(
+                "Coordenada de librería no válida: {c}",
+                "Invalid library coordinate: {c}",
+                c = coordinate
+            )
+        })?;
     Ok(libraries_dir.join(relative))
 }
 

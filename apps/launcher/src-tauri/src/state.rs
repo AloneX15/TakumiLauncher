@@ -93,7 +93,10 @@ impl AppState {
             Err(error) => {
                 // Not memoised, so the next call retries the network.
                 let text = std::fs::read_to_string(&cache_file).map_err(|_| error)?;
-                return serde_json::from_str(&text).context(types::t!("La lista de versiones guardada está dañada.", "The saved version list is damaged."));
+                return serde_json::from_str(&text).context(types::t!(
+                    "La lista de versiones guardada está dañada.",
+                    "The saved version list is damaged."
+                ));
             }
         };
         *cached = Some(manifest.clone());

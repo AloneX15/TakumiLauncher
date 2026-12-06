@@ -277,7 +277,10 @@ async fn bench_gc() {
 
     let variants = std::env::var("TAKUMI_BENCH_VARIANTS").unwrap_or_else(|_| "auto=".into());
     let idle = Duration::from_secs(
-        std::env::var("TAKUMI_BENCH_IDLE").ok().and_then(|s| s.parse().ok()).unwrap_or(30),
+        std::env::var("TAKUMI_BENCH_IDLE")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(30),
     );
     let logs = std::env::temp_dir().join(format!("takumi-bench-gc-{}", instance.id));
     std::fs::create_dir_all(&logs).unwrap();

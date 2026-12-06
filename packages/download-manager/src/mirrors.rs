@@ -28,7 +28,10 @@ fn host_of(url: &str) -> Option<&str> {
 
 fn usual_host(url: &str) -> Option<&'static str> {
     let host = host_of(url)?;
-    MIRRORS.iter().map(|(usual, _)| *usual).find(|usual| host.eq_ignore_ascii_case(usual))
+    MIRRORS
+        .iter()
+        .map(|(usual, _)| *usual)
+        .find(|usual| host.eq_ignore_ascii_case(usual))
 }
 
 fn is_remembered(host: &'static str, now: Instant) -> bool {
@@ -43,7 +46,11 @@ pub fn candidates(url: &str) -> Vec<String> {
     let Some(usual) = usual_host(url) else {
         return vec![url.to_string()];
     };
-    let mirror = MIRRORS.iter().find(|(u, _)| *u == usual).map(|(_, m)| *m).unwrap_or(usual);
+    let mirror = MIRRORS
+        .iter()
+        .find(|(u, _)| *u == usual)
+        .map(|(_, m)| *m)
+        .unwrap_or(usual);
     let mirrored = url.replacen(usual, mirror, 1);
     if is_remembered(usual, Instant::now()) {
         vec![mirrored, url.to_string()]
@@ -66,7 +73,10 @@ pub fn unreachable(url: &str) {
 /// `url` answered: if it is a usual host that was marked as down, it is trusted again.
 pub fn reachable(url: &str) {
     if let Some(usual) = usual_host(url) {
-        UNREACHABLE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(h, _)| *h != usual);
+        UNREACHABLE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(h, _)| *h != usual);
     }
 }
 
@@ -82,14 +92,23 @@ mod tests {
         assert_eq!(candidates(lib), vec![lib, mirror]);
         assert_eq!(
             candidates("https://meta.fabricmc.net/v2/versions/loader/1.21.1"),
-            vec!["https://meta.fabricmc.net/v2/versions/loader/1.21.1", "https://meta2.fabricmc.net/v2/versions/loader/1.21.1"]
+            vec![
+                "https://meta.fabricmc.net/v2/versions/loader/1.21.1",
+                "https://meta2.fabricmc.net/v2/versions/loader/1.21.1"
+            ]
         );
 
         unreachable(lib);
         assert_eq!(candidates(lib), vec![mirror, lib]);
-        assert_eq!(candidates("https://maven.fabricmc.net")[0], "https://maven2.fabricmc.net");
+        assert_eq!(
+            candidates("https://maven.fabricmc.net")[0],
+            "https://maven2.fabricmc.net"
+        );
         // The other host is independent.
-        assert_eq!(candidates("https://meta.fabricmc.net/v2/")[0], "https://meta.fabricmc.net/v2/");
+        assert_eq!(
+            candidates("https://meta.fabricmc.net/v2/")[0],
+            "https://meta.fabricmc.net/v2/"
+        );
 
         reachable(lib);
         assert_eq!(candidates(lib), vec![lib, mirror]);

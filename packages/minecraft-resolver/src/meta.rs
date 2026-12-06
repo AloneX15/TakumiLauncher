@@ -27,15 +27,7 @@ pub async fn fetch_text(client: &reqwest::Client, url: &str) -> ResolverResult<S
         if i != last {
             request = request.timeout(std::time::Duration::from_secs(MIRROR_FALLBACK_SECS));
         }
-        let outcome = async {
-            request
-                .send()
-                .await?
-                .error_for_status()?
-                .text()
-                .await
-        }
-        .await;
+        let outcome = async { request.send().await?.error_for_status()?.text().await }.await;
         match outcome {
             Ok(text) => {
                 download_manager::mirrors::reachable(candidate);
@@ -330,20 +322,41 @@ mod tests {
     #[tokio::test]
     #[ignore = "usa la red"]
     async fn fabric_versions_load_even_if_the_usual_server_is_unreachable() {
-        let client = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(15)).build().unwrap();
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .build()
+            .unwrap();
         let versions = LoaderKind::Fabric.versions(&client, "1.21.1").await.unwrap();
         assert!(versions.len() > 10, "{} versiones", versions.len());
-        let profile = fetch_text(&client, &LoaderKind::Fabric.profile_url("1.21.1", &versions[0].version)).await.unwrap();
+        let profile = fetch_text(&client, &LoaderKind::Fabric.profile_url("1.21.1", &versions[0].version))
+            .await
+            .unwrap();
         assert!(profile.contains("fabric-loader"));
     }
 
     #[test]
     fn loader_versions_sort_newest_first_with_pre_releases_below_their_release() {
-        let mut list = vec!["0.20.0-beta.9", "0.24.0", "0.9.1", "0.24.0-beta.2", "0.24.0-beta.10", "0.30.2", "0.23.1"];
+        let mut list = vec![
+            "0.20.0-beta.9",
+            "0.24.0",
+            "0.9.1",
+            "0.24.0-beta.2",
+            "0.24.0-beta.10",
+            "0.30.2",
+            "0.23.1",
+        ];
         list.sort_by(|a, b| compare_versions(b, a));
         assert_eq!(
             list,
-            ["0.30.2", "0.24.0", "0.24.0-beta.10", "0.24.0-beta.2", "0.23.1", "0.20.0-beta.9", "0.9.1"]
+            [
+                "0.30.2",
+                "0.24.0",
+                "0.24.0-beta.10",
+                "0.24.0-beta.2",
+                "0.23.1",
+                "0.20.0-beta.9",
+                "0.9.1"
+            ]
         );
     }
 

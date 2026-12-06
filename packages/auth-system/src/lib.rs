@@ -199,9 +199,15 @@ impl MicrosoftAuth {
             return Err(AuthError::AuthenticationFailed(xsts_error(code)));
         }
         let xsts_token = string_field(&xsts, "Token")?;
-        let user_hash = xsts["DisplayClaims"]["xui"][0]["uhs"]
-            .as_str()
-            .ok_or_else(|| AuthError::AuthenticationFailed(types::t!("respuesta de Xbox Live sin usuario", "Xbox Live response without a user").into()))?;
+        let user_hash = xsts["DisplayClaims"]["xui"][0]["uhs"].as_str().ok_or_else(|| {
+            AuthError::AuthenticationFailed(
+                types::t!(
+                    "respuesta de Xbox Live sin usuario",
+                    "Xbox Live response without a user"
+                )
+                .into(),
+            )
+        })?;
 
         let login = self
             .post_json(
@@ -266,7 +272,11 @@ fn network(error: reqwest::Error) -> AuthError {
 }
 
 fn parse_token(body: Value) -> AuthResult<MicrosoftToken> {
-    serde_json::from_value(body).map_err(|_| AuthError::AuthenticationFailed(types::t!("respuesta de Microsoft no válida", "invalid Microsoft response").into()))
+    serde_json::from_value(body).map_err(|_| {
+        AuthError::AuthenticationFailed(
+            types::t!("respuesta de Microsoft no válida", "invalid Microsoft response").into(),
+        )
+    })
 }
 
 fn string_field(value: &Value, field: &str) -> AuthResult<String> {
@@ -293,10 +303,26 @@ fn oauth_error(body: &Value) -> Option<String> {
 
 fn xsts_error(code: u64) -> String {
     match code {
-        2148916233 => types::t!("esta cuenta de Microsoft no tiene perfil de Xbox; créalo en xbox.com", "this Microsoft account has no Xbox profile; create one at xbox.com").into(),
-        2148916235 => types::t!("Xbox Live no está disponible en tu país", "Xbox Live isn't available in your country").into(),
-        2148916236 | 2148916237 => types::t!("la cuenta necesita verificación de adulto en xbox.com", "the account needs adult verification at xbox.com").into(),
-        2148916238 => types::t!("la cuenta es de un menor y debe añadirse a un grupo familiar", "the account belongs to a minor and must be added to a family group").into(),
+        2148916233 => types::t!(
+            "esta cuenta de Microsoft no tiene perfil de Xbox; créalo en xbox.com",
+            "this Microsoft account has no Xbox profile; create one at xbox.com"
+        )
+        .into(),
+        2148916235 => types::t!(
+            "Xbox Live no está disponible en tu país",
+            "Xbox Live isn't available in your country"
+        )
+        .into(),
+        2148916236 | 2148916237 => types::t!(
+            "la cuenta necesita verificación de adulto en xbox.com",
+            "the account needs adult verification at xbox.com"
+        )
+        .into(),
+        2148916238 => types::t!(
+            "la cuenta es de un menor y debe añadirse a un grupo familiar",
+            "the account belongs to a minor and must be added to a family group"
+        )
+        .into(),
         other => types::t!("error de Xbox Live {other}", "Xbox Live error {other}", other = other),
     }
 }

@@ -125,15 +125,23 @@ async fn upload(state: &AppState, path: &str, kind: &str, model: &str) -> anyhow
     let kind = kind_param(kind)?;
     let model = model_param(model)?;
     let path = PathBuf::from(path);
-    let size = std::fs::metadata(&path).with_context(|| types::t!("No se puede leer {path}", "Can't read {path}", path = path.display()))?.len();
+    let size = std::fs::metadata(&path)
+        .with_context(|| types::t!("No se puede leer {path}", "Can't read {path}", path = path.display()))?
+        .len();
     if size > MAX_TEXTURE_BYTES {
-        bail!(types::t!("La imagen pesa demasiado (máximo 256 KB).", "The image is too large (256 KB maximum)."));
+        bail!(types::t!(
+            "La imagen pesa demasiado (máximo 256 KB).",
+            "The image is too large (256 KB maximum)."
+        ));
     }
-    let bytes = std::fs::read(&path).with_context(|| types::t!("No se puede leer {path}", "Can't read {path}", path = path.display()))?;
+    let bytes = std::fs::read(&path)
+        .with_context(|| types::t!("No se puede leer {path}", "Can't read {path}", path = path.display()))?;
     let token = session::api_token(state)?;
     let response = state
         .http()
-        .put(session::endpoint(&format!("/api/launcher/skin?kind={kind}&model={model}")))
+        .put(session::endpoint(&format!(
+            "/api/launcher/skin?kind={kind}&model={model}"
+        )))
         .bearer_auth(&token)
         .header("content-type", "image/png")
         .body(bytes)

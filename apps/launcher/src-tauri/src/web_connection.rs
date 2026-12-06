@@ -39,19 +39,31 @@ async fn probe(client: &reqwest::Client, url: String) -> WebConnection {
         Err(_) => (ConnectionStatus::Unreachable, session::unreachable().to_string()),
         Ok(response) if !response.status().is_success() => (
             ConnectionStatus::Error,
-            types::t!("La web respondió con un error (HTTP {code}).", "The website answered with an error (HTTP {code}).", code = response.status().as_u16()),
+            types::t!(
+                "La web respondió con un error (HTTP {code}).",
+                "The website answered with an error (HTTP {code}).",
+                code = response.status().as_u16()
+            ),
         ),
         Ok(response) => match response.json::<ProbeResponse>().await {
             Ok(body) => {
                 let _ = body.posts;
                 (
                     ConnectionStatus::Connected,
-                    types::t!("Conexión con la API de Takumi verificada.", "Connection with the Takumi API verified.").to_string(),
+                    types::t!(
+                        "Conexión con la API de Takumi verificada.",
+                        "Connection with the Takumi API verified."
+                    )
+                    .to_string(),
                 )
             }
             Err(_) => (
                 ConnectionStatus::Error,
-                types::t!("La web no devolvió una respuesta válida de la API de Takumi.", "The website did not return a valid Takumi API response.").to_string(),
+                types::t!(
+                    "La web no devolvió una respuesta válida de la API de Takumi.",
+                    "The website did not return a valid Takumi API response."
+                )
+                .to_string(),
             ),
         },
     };

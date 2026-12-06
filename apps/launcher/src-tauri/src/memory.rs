@@ -114,7 +114,10 @@ mod platform {
     pub fn resume(window: &Window) {
         let _ = window.with_webview(|webview| unsafe {
             let controller = webview.controller();
-            if let Ok(core3) = controller.CoreWebView2().and_then(|core| core.cast::<ICoreWebView2_3>()) {
+            if let Ok(core3) = controller
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_3>())
+            {
                 let _ = core3.Resume();
             }
             let _ = controller.SetIsVisible(true);

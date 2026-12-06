@@ -74,8 +74,10 @@ impl ContentKind {
     }
 
     fn loaders_for(self, instance: &Instance) -> anyhow::Result<Vec<&'static str>> {
-        self.loaders(instance.mod_loader)
-            .context(types::t!("Las instancias Vanilla no admiten mods. Crea una con Fabric, Quilt, Forge o NeoForge.", "Vanilla instances don't support mods. Create one with Fabric, Quilt, Forge or NeoForge."))
+        self.loaders(instance.mod_loader).context(types::t!(
+            "Las instancias Vanilla no admiten mods. Crea una con Fabric, Quilt, Forge o NeoForge.",
+            "Vanilla instances don't support mods. Create one with Fabric, Quilt, Forge or NeoForge."
+        ))
     }
 }
 
@@ -165,18 +167,34 @@ async fn get<T: DeserializeOwned>(http: &Client, path: &str, query: &[(&str, Str
         .query(query)
         .send()
         .await
-        .map_err(|e| anyhow::anyhow!(types::t!("No se pudo conectar con Modrinth: {e}", "Couldn't connect to Modrinth: {e}", e = e.without_url())))?;
+        .map_err(|e| {
+            anyhow::anyhow!(types::t!(
+                "No se pudo conectar con Modrinth: {e}",
+                "Couldn't connect to Modrinth: {e}",
+                e = e.without_url()
+            ))
+        })?;
     if !response.status().is_success() {
-        bail!(types::t!("Modrinth respondió HTTP {s}", "Modrinth answered HTTP {s}", s = response.status()));
+        bail!(types::t!(
+            "Modrinth respondió HTTP {s}",
+            "Modrinth answered HTTP {s}",
+            s = response.status()
+        ));
     }
-    response.json().await.context(types::t!("Respuesta de Modrinth no válida.", "Invalid Modrinth response."))
+    response.json().await.context(types::t!(
+        "Respuesta de Modrinth no válida.",
+        "Invalid Modrinth response."
+    ))
 }
 
 /// Modrinth identifiers are short base62 strings; anything else is rejected
 /// before it is placed in a URL.
 fn check_id(id: &str) -> anyhow::Result<&str> {
     if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-        bail!(types::t!("Identificador de Modrinth no válido.", "Invalid Modrinth identifier."));
+        bail!(types::t!(
+            "Identificador de Modrinth no válido.",
+            "Invalid Modrinth identifier."
+        ));
     }
     Ok(id)
 }
@@ -312,7 +330,11 @@ fn content_file(state: &AppState, instance: &Instance, kind: ContentKind, filena
     }
     let path = content_dir(state, instance, kind).join(filename);
     if !path.is_file() {
-        bail!(types::t!("El archivo ya no existe: {f}", "The file no longer exists: {f}", f = filename));
+        bail!(types::t!(
+            "El archivo ya no existe: {f}",
+            "The file no longer exists: {f}",
+            f = filename
+        ));
     }
     Ok(path)
 }
@@ -373,14 +395,20 @@ pub fn set_enabled(
         format!("{active_name}{DISABLED_SUFFIX}")
     };
     if target != filename {
-        std::fs::rename(&path, path.with_file_name(target)).context(types::t!("No se pudo cambiar el estado del archivo.", "Couldn't change the file's state."))?;
+        std::fs::rename(&path, path.with_file_name(target)).context(types::t!(
+            "No se pudo cambiar el estado del archivo.",
+            "Couldn't change the file's state."
+        ))?;
     }
     Ok(())
 }
 
 pub fn remove(state: &AppState, instance: &Instance, kind: ContentKind, filename: &str) -> anyhow::Result<()> {
     let path = content_file(state, instance, kind, filename)?;
-    std::fs::remove_file(path).context(types::t!("No se pudo eliminar (¿está el juego abierto?).", "Couldn't delete it (is the game open?)."))?;
+    std::fs::remove_file(path).context(types::t!(
+        "No se pudo eliminar (¿está el juego abierto?).",
+        "Couldn't delete it (is the game open?)."
+    ))?;
     let mut index = load_index(state, instance);
     if index.remove(&index_key(kind, filename)).is_some() {
         save_index(state, instance, &index)?;
@@ -396,7 +424,9 @@ async fn install_version(
     version: &Version,
     index: &mut Index,
 ) -> anyhow::Result<String> {
-    let file = version.primary_file().context(types::t!("La versión no tiene archivos.", "The version has no files."))?;
+    let file = version
+        .primary_file()
+        .context(types::t!("La versión no tiene archivos.", "The version has no files."))?;
     let lower = file.filename.to_lowercase();
     if !is_safe_file_name(&file.filename) || !kind.extensions().iter().any(|ext| lower.ends_with(ext)) {
         bail!("Archivo no admitido: {}", file.filename);
@@ -442,7 +472,10 @@ pub async fn install_project(
     let mut index = load_index(state, instance);
     let mut present: HashSet<String> = index.values().map(|e| e.project_id.clone()).collect();
     if present.contains(project) {
-        bail!(types::t!("Ya está instalado en esta instancia.", "It's already installed in this instance."));
+        bail!(types::t!(
+            "Ya está instalado en esta instancia.",
+            "It's already installed in this instance."
+        ));
     }
 
     let mut installed = Vec::new();
@@ -542,11 +575,24 @@ async fn find_updates(
             }))
             .send()
             .await
-            .map_err(|e| anyhow::anyhow!(types::t!("No se pudo conectar con Modrinth: {e}", "Couldn't connect to Modrinth: {e}", e = e.without_url())))?;
+            .map_err(|e| {
+                anyhow::anyhow!(types::t!(
+                    "No se pudo conectar con Modrinth: {e}",
+                    "Couldn't connect to Modrinth: {e}",
+                    e = e.without_url()
+                ))
+            })?;
         if !response.status().is_success() {
-            bail!(types::t!("Modrinth respondió HTTP {s}", "Modrinth answered HTTP {s}", s = response.status()));
+            bail!(types::t!(
+                "Modrinth respondió HTTP {s}",
+                "Modrinth answered HTTP {s}",
+                s = response.status()
+            ));
         }
-        let latest: HashMap<String, Version> = response.json().await.context(types::t!("Respuesta de Modrinth no válida.", "Invalid Modrinth response."))?;
+        let latest: HashMap<String, Version> = response.json().await.context(types::t!(
+            "Respuesta de Modrinth no válida.",
+            "Invalid Modrinth response."
+        ))?;
         for (hash, version) in latest {
             let Some(filename) = by_hash.get(&hash) else { continue };
             let is_same = version.files.iter().any(|f| f.hashes.sha1.eq_ignore_ascii_case(&hash));
@@ -582,7 +628,10 @@ pub async fn update(state: &AppState, instance: &Instance, kind: ContentKind, fi
         .await?
         .into_iter()
         .next()
-        .context(types::t!("Ya está en la última versión compatible.", "It's already on the latest compatible version."))?;
+        .context(types::t!(
+            "Ya está en la última versión compatible.",
+            "It's already on the latest compatible version."
+        ))?;
 
     let was_enabled = !filename.ends_with(DISABLED_SUFFIX);
     let mut index = load_index(state, instance);
@@ -662,11 +711,24 @@ async fn installed_mod_projects(state: &AppState, instance: &Instance) -> anyhow
         .json(&json!({ "hashes": hashes, "algorithm": "sha1" }))
         .send()
         .await
-        .map_err(|e| anyhow::anyhow!(types::t!("No se pudo conectar con Modrinth: {e}", "Couldn't connect to Modrinth: {e}", e = e.without_url())))?;
+        .map_err(|e| {
+            anyhow::anyhow!(types::t!(
+                "No se pudo conectar con Modrinth: {e}",
+                "Couldn't connect to Modrinth: {e}",
+                e = e.without_url()
+            ))
+        })?;
     if !response.status().is_success() {
-        bail!(types::t!("Modrinth respondió HTTP {s}", "Modrinth answered HTTP {s}", s = response.status()));
+        bail!(types::t!(
+            "Modrinth respondió HTTP {s}",
+            "Modrinth answered HTTP {s}",
+            s = response.status()
+        ));
     }
-    let known: HashMap<String, Version> = response.json().await.context(types::t!("Respuesta de Modrinth no válida.", "Invalid Modrinth response."))?;
+    let known: HashMap<String, Version> = response.json().await.context(types::t!(
+        "Respuesta de Modrinth no válida.",
+        "Invalid Modrinth response."
+    ))?;
     projects.extend(known.into_values().map(|version| version.project_id));
     Ok(projects)
 }

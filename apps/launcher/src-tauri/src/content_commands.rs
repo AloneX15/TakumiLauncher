@@ -111,7 +111,11 @@ pub async fn install_modpack(app: AppHandle, state: AppStateRef<'_>, project: St
 pub async fn import_modpack(app: AppHandle, state: AppStateRef<'_>, path: String) -> CmdResult<Instance> {
     let path = PathBuf::from(path);
     if !path.is_file() {
-        return Err(types::t!("No se encuentra el archivo del modpack.", "The modpack file can't be found.").into());
+        return Err(types::t!(
+            "No se encuentra el archivo del modpack.",
+            "The modpack file can't be found."
+        )
+        .into());
     }
     modpack::import(&state, &path, &progress_emitter(app))
         .await
@@ -124,7 +128,11 @@ pub async fn import_modpack(app: AppHandle, state: AppStateRef<'_>, path: String
 #[tauri::command]
 pub async fn duplicate_instance(state: AppStateRef<'_>, id: Uuid) -> CmdResult<Instance> {
     if state.running.lock().unwrap().contains_key(&id) {
-        return Err(types::t!("Detén el juego antes de duplicar la instancia.", "Stop the game before duplicating the instance.").into());
+        return Err(types::t!(
+            "Detén el juego antes de duplicar la instancia.",
+            "Stop the game before duplicating the instance."
+        )
+        .into());
     }
     editable(&state, id)?;
     let state = state.inner().clone();

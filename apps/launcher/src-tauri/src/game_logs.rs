@@ -53,8 +53,14 @@ impl GameLogs {
     pub fn snapshot(&self, id: Uuid) -> LogSnapshot {
         let all = self.0.lock().unwrap();
         match all.get(&id) {
-            Some(buffer) => LogSnapshot { lines: buffer.lines.iter().cloned().collect(), next: buffer.next },
-            None => LogSnapshot { lines: Vec::new(), next: 0 },
+            Some(buffer) => LogSnapshot {
+                lines: buffer.lines.iter().cloned().collect(),
+                next: buffer.next,
+            },
+            None => LogSnapshot {
+                lines: Vec::new(),
+                next: 0,
+            },
         }
     }
 }
@@ -82,6 +88,9 @@ mod tests {
 
     #[test]
     fn unknown_instance_is_empty() {
-        assert_eq!(GameLogs::default().snapshot(Uuid::new_v4()), LogSnapshot { lines: vec![], next: 0 });
+        assert_eq!(
+            GameLogs::default().snapshot(Uuid::new_v4()),
+            LogSnapshot { lines: vec![], next: 0 }
+        );
     }
 }

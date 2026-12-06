@@ -71,7 +71,9 @@ pub fn need_mb(total_ram_mb: u64, game: &GameProfile) -> u32 {
     match game.loader {
         ModLoader::Vanilla => base,
         // Rounded up to 256 MB.
-        _ => round(2048 + 48 * game.mod_count as u64 + 255).max(base).min(10 * MB_PER_GB),
+        _ => round(2048 + 48 * game.mod_count as u64 + 255)
+            .max(base)
+            .min(10 * MB_PER_GB),
     }
 }
 
@@ -92,7 +94,13 @@ pub fn plan(profile: &SystemProfile, game: &GameProfile, settings: &Settings, in
     if low_free_memory {
         initial = initial.min(round(free.saturating_sub(1024)).max(512)).min(heap);
     }
-    Tuning { heap_mb: heap, initial_heap_mb: initial, source, ceiling_mb: ceiling, low_free_memory }
+    Tuning {
+        heap_mb: heap,
+        initial_heap_mb: initial,
+        source,
+        ceiling_mb: ceiling,
+        low_free_memory,
+    }
 }
 
 /// Mod jars the loader will load (disabled ones end in `.disabled`).
@@ -135,11 +143,17 @@ mod tests {
     }
 
     fn game(loader: ModLoader, mods: u32) -> GameProfile {
-        GameProfile { loader, mod_count: mods }
+        GameProfile {
+            loader,
+            mod_count: mods,
+        }
     }
 
     fn auto() -> Settings {
-        Settings { memory_mode: Some(MemoryMode::Auto), ..Settings::default() }
+        Settings {
+            memory_mode: Some(MemoryMode::Auto),
+            ..Settings::default()
+        }
     }
 
     #[test]
@@ -176,7 +190,11 @@ mod tests {
 
     #[test]
     fn user_choices_win() {
-        let manual = Settings { memory_mode: Some(MemoryMode::Manual), memory_mb: 6144, ..Settings::default() };
+        let manual = Settings {
+            memory_mode: Some(MemoryMode::Manual),
+            memory_mb: 6144,
+            ..Settings::default()
+        };
         let tuning = plan(&pc(8, 8), &game(ModLoader::Vanilla, 0), &manual, None);
         assert_eq!((tuning.heap_mb, tuning.source), (6144, HeapSource::Manual));
 

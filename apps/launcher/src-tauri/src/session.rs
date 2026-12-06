@@ -153,11 +153,15 @@ struct LoginRejection {
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum LoginOutcome {
-    SignedIn { session: TakumiSession },
+    SignedIn {
+        session: TakumiSession,
+    },
     /// Right password, but the account has two-factor authentication: ask for the code from the
     /// authenticator app (or a recovery code) and sign in again with it. `wrong_code` when the one
     /// sent was not accepted (wrong, expired or already used).
-    TwoFactorRequired { wrong_code: bool },
+    TwoFactorRequired {
+        wrong_code: bool,
+    },
 }
 
 /// Turn a non-success response into the server's `{ "error": "…" }` message.
@@ -165,7 +169,11 @@ pub(crate) async fn api_error(response: reqwest::Response) -> anyhow::Error {
     let status = response.status();
     match response.json::<ApiError>().await {
         Ok(body) => anyhow!(body.error),
-        Err(_) => anyhow!(types::t!("El servidor de Takumi respondió con un error ({status}).", "The Takumi server answered with an error ({status}).", status = status)),
+        Err(_) => anyhow!(types::t!(
+            "El servidor de Takumi respondió con un error ({status}).",
+            "The Takumi server answered with an error ({status}).",
+            status = status
+        )),
     }
 }
 
@@ -182,7 +190,10 @@ fn device_label() -> String {
 async fn login(state: &AppState, user: &str, password: &str, code: Option<&str>) -> anyhow::Result<LoginOutcome> {
     let user = user.trim();
     if user.is_empty() || password.is_empty() {
-        return Err(anyhow!(types::t!("Escribe tu usuario o correo y tu contraseña.", "Enter your username or email and your password.")));
+        return Err(anyhow!(types::t!(
+            "Escribe tu usuario o correo y tu contraseña.",
+            "Enter your username or email and your password."
+        )));
     }
     let code = code.map(str::trim).filter(|code| !code.is_empty());
     let mut body = serde_json::json!({ "user": user, "password": password, "device": device_label() });
@@ -198,9 +209,14 @@ async fn login(state: &AppState, user: &str, password: &str, code: Option<&str>)
         .await
         .context(unreachable())?;
     if response.status() == StatusCode::UNAUTHORIZED {
-        let rejection: LoginRejection = response.json().await.context(types::t!("Respuesta del servidor no válida.", "Invalid server response."))?;
+        let rejection: LoginRejection = response.json().await.context(types::t!(
+            "Respuesta del servidor no válida.",
+            "Invalid server response."
+        ))?;
         return if rejection.two_factor_required {
-            Ok(LoginOutcome::TwoFactorRequired { wrong_code: code.is_some() })
+            Ok(LoginOutcome::TwoFactorRequired {
+                wrong_code: code.is_some(),
+            })
         } else {
             Err(anyhow!(rejection.error))
         };
@@ -208,7 +224,10 @@ async fn login(state: &AppState, user: &str, password: &str, code: Option<&str>)
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    let body: LoginResponse = response.json().await.context(types::t!("Respuesta del servidor no válida.", "Invalid server response."))?;
+    let body: LoginResponse = response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))?;
     state.vault.store(VAULT_KEY, &body.token)?;
     let session = TakumiSession::from(body.user);
     session.save(&state.root)?;
@@ -294,10 +313,12 @@ fn forget(state: &AppState) -> anyhow::Result<()> {
 
 /// The stored API token for calls that need the signed-in Takumi user.
 pub(crate) fn api_token(state: &AppState) -> anyhow::Result<String> {
-    state
-        .vault
-        .load(VAULT_KEY)?
-        .ok_or_else(|| anyhow!(types::t!("Inicia sesión con tu cuenta Takumi para usar las instancias privadas.", "Sign in with your Takumi account to use private instances.")))
+    state.vault.load(VAULT_KEY)?.ok_or_else(|| {
+        anyhow!(types::t!(
+            "Inicia sesión con tu cuenta Takumi para usar las instancias privadas.",
+            "Sign in with your Takumi account to use private instances."
+        ))
+    })
 }
 
 /// Whether the configured website is a local development server.
@@ -532,7 +553,10 @@ mod tests {
                         }
                     }
                 }
-                recorded.lock().unwrap().push(String::from_utf8_lossy(&request).into_owned());
+                recorded
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&request).into_owned());
                 let response = format!(
                     "HTTP/1.1 {status}
 content-type: application/json
@@ -624,7 +648,9 @@ connection: close
         std::env::set_var("TAKUMI_WEB_URL", &url);
         assert_eq!(
             login(&state, "steve", "pass", None).await.unwrap(),
-            LoginOutcome::SignedIn { session: cached.clone() }
+            LoginOutcome::SignedIn {
+                session: cached.clone()
+            }
         );
         assert_eq!(state.vault.load(VAULT_KEY).unwrap().as_deref(), Some("token-3"));
         assert!(!requests.lock().unwrap()[0].contains("\"code\""));
@@ -639,7 +665,8 @@ connection: close
 
         // Account with 2FA: the launcher must ask for the code; nothing is stored.
         let _ = state.vault.delete(VAULT_KEY);
-        let needs_code = r#"{"error":"Esta cuenta tiene activada la verificación en dos pasos…","two_factor_required":true}"#;
+        let needs_code =
+            r#"{"error":"Esta cuenta tiene activada la verificación en dos pasos…","two_factor_required":true}"#;
         std::env::set_var("TAKUMI_WEB_URL", mock_server("401 Unauthorized", needs_code).await);
         assert_eq!(
             login(&state, "steve", "pass", None).await.unwrap(),
@@ -663,7 +690,10 @@ connection: close
             serde_json::json!({ "status": "two_factor_required", "wrong_code": true })
         );
         assert_eq!(
-            serde_json::to_value(LoginOutcome::SignedIn { session: cached.clone() }).unwrap()["status"],
+            serde_json::to_value(LoginOutcome::SignedIn {
+                session: cached.clone()
+            })
+            .unwrap()["status"],
             "signed_in"
         );
 
