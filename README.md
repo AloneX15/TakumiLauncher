@@ -43,6 +43,10 @@ The launcher is tied to **takumilabs.org**, whose code lives in
   and checked on every start with `GET /api/launcher/me`. Sessions closed on the website (by the user or an admin, a
   password change or a suspension) send the launcher back to the sign-in screen. When the server cannot be reached,
   the cached profile is kept so the launcher works offline. Code: `apps/launcher/src-tauri/src/session.rs`.
+- **Two-step verification (2FA)**: for accounts that turned it on at the website, the server answers the password
+  with `401 { two_factor_required: true }`; the sign-in screen then asks for the 6-digit code from the authenticator
+  app (or a recovery code) and signs in again with `code`. The password stays in memory only until the code is accepted
+  or the user goes back. Code: `LoginOutcome` in `session.rs` and `apps/launcher/src/views/Login.svelte`.
 - **News**: the *Noticias* tab lists the posts published on the website (`GET /api/news`).
 - **Updates**: on start the launcher asks `GET /api/releases/latest` and shows a "Nueva versión" notice when the
   website has a newer version.

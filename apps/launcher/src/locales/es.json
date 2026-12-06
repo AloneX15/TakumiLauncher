@@ -306,7 +306,18 @@
     "or": "o",
     "microsoft": "Iniciar sesión con Microsoft",
     "noAccount": "¿No tienes cuenta?",
-    "register": "Regístrate"
+    "register": "Regístrate",
+    "twoFactorTitle": "Verificación en dos pasos",
+    "twoFactorIntro": "Escribe el código de 6 dígitos de tu app de autenticación.",
+    "recoveryIntro": "Escribe uno de tus códigos de recuperación. Cada uno sirve una sola vez.",
+    "code": "Código",
+    "recoveryCode": "Código de recuperación",
+    "verify": "Verificar",
+    "verifying": "Comprobando…",
+    "wrongCode": "El código no es correcto. Comprueba que la hora del ordenador y del móvil es correcta y prueba con el siguiente.",
+    "useRecovery": "¿No tienes el móvil? Usa un código de recuperación",
+    "useApp": "Usar el código de la app",
+    "lostAccess": "Si has perdido el móvil y los códigos de recuperación, pide a un administrador que desactive tu verificación en dos pasos."
   },
   "accounts": {
     "intro": "La cuenta seleccionada es la que se usa al jugar. Si tienes una cuenta de Microsoft con Minecraft, se usa esa por defecto.",

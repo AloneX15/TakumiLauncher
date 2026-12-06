@@ -9,24 +9,58 @@
 
   let user = '';
   let password = '';
+  let code = '';
   let signingIn = false;
+  /** 'password' first; 'code' when the account has two-step verification (2FA). */
+  let step = 'password';
+  /** Typing a single-use recovery code instead of the code from the authenticator app. */
+  let recovery = false;
+  let wrongCode = false;
 
-  $: canSubmit = user.trim().length > 0 && password.length > 0 && !signingIn;
+  $: canSubmit =
+    !signingIn && (step === 'password' ? user.trim().length > 0 && password.length > 0 : code.trim().length > 0);
   $: webUrl = $appInfo?.web_url ?? 'http://localhost:5173';
   // The Takumi logo turns grey while the server cannot be reached.
   $: offline = !['connected', 'unknown'].includes($webStatus.status);
 
   async function login() {
     signingIn = true;
-    const result = await attempt(invoke('takumi_login', { user, password }));
+    const result = await attempt(
+      invoke('takumi_login', { user, password, code: step === 'code' ? code : null }),
+    );
     signingIn = false;
-    if (result) {
-      password = '';
-      session.set(result);
-    } else {
+    if (result?.status === 'signed_in') {
+      reset();
+      session.set(result.session);
+    } else if (result?.status === 'two_factor_required') {
+      // Right password: it stays in memory only until the code is accepted or the user goes back.
+      step = 'code';
+      wrongCode = result.wrong_code;
+      code = '';
+    } else if (!result) {
       // A failed sign-in may mean the server is down: refresh the logo.
       void checkWeb();
     }
+  }
+
+  /** Back to the password step, forgetting the password and the code. */
+  function reset() {
+    step = 'password';
+    password = '';
+    code = '';
+    recovery = false;
+    wrongCode = false;
+  }
+
+  function toggleRecovery() {
+    recovery = !recovery;
+    code = '';
+    wrongCode = false;
+  }
+
+  /** Focus the code field as soon as the step appears. */
+  function focus(node) {
+    node.focus();
   }
 
 </script>
@@ -55,35 +89,70 @@
       </div>
     </div>
 
-    <h1>{$t('login.title')}</h1>
-    <p class="muted">{$t('login.intro')}</p>
+    {#if step === 'password'}
+      <h1>{$t('login.title')}</h1>
+      <p class="muted">{$t('login.intro')}</p>
 
-    <form on:submit|preventDefault={login}>
-      <label class="field">
-        <span>{$t('login.user')}</span>
-        <input bind:value={user} autocomplete="username" spellcheck="false" maxlength="64" />
-      </label>
-      <label class="field">
-        <span>{$t('login.password')}</span>
-        <input type="password" bind:value={password} autocomplete="current-password" />
-      </label>
-      <button class="primary wide" disabled={!canSubmit}>
-        {signingIn ? $t('login.signingIn') : $t('login.submit')}
+      <form on:submit|preventDefault={login}>
+        <label class="field">
+          <span>{$t('login.user')}</span>
+          <input bind:value={user} autocomplete="username" spellcheck="false" maxlength="64" />
+        </label>
+        <label class="field">
+          <span>{$t('login.password')}</span>
+          <input type="password" bind:value={password} autocomplete="current-password" />
+        </label>
+        <button class="primary wide" disabled={!canSubmit}>
+          {signingIn ? $t('login.signingIn') : $t('login.submit')}
+        </button>
+      </form>
+
+      <div class="divider muted small"><span>{$t('login.or')}</span></div>
+
+      <button class="wide" disabled title={$t('common.comingSoon')}>
+        {$t('login.microsoft')} · {$t('common.comingSoon')}
       </button>
-    </form>
 
-    <div class="divider muted small"><span>{$t('login.or')}</span></div>
+      <p class="register muted">
+        {$t('login.noAccount')}
+        <button class="link" on:click={() => openExternal(`${webUrl}/registro`)}>
+          {$t('login.register')}
+        </button>
+      </p>
+    {:else}
+      <h1>{$t('login.twoFactorTitle')}</h1>
+      <p class="muted">{recovery ? $t('login.recoveryIntro') : $t('login.twoFactorIntro')}</p>
 
-    <button class="wide" disabled title={$t('common.comingSoon')}>
-      {$t('login.microsoft')} · {$t('common.comingSoon')}
-    </button>
+      <form on:submit|preventDefault={login}>
+        {#if wrongCode}<p class="error small" role="alert">{$t('login.wrongCode')}</p>{/if}
+        <label class="field">
+          <span>{recovery ? $t('login.recoveryCode') : $t('login.code')}</span>
+          {#if recovery}
+            <input bind:value={code} use:focus autocomplete="off" spellcheck="false" maxlength="20" placeholder="xxxxx-xxxxx" />
+          {:else}
+            <input
+              bind:value={code}
+              use:focus
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="7"
+              placeholder="123456"
+            />
+          {/if}
+        </label>
+        <button class="primary wide" disabled={!canSubmit}>
+          {signingIn ? $t('login.verifying') : $t('login.verify')}
+        </button>
+      </form>
 
-    <p class="register muted">
-      {$t('login.noAccount')}
-      <button class="link" on:click={() => openExternal(`${webUrl}/registro`)}>
-        {$t('login.register')}
-      </button>
-    </p>
+      <div class="code-actions small">
+        <button class="link" on:click={toggleRecovery}>
+          {recovery ? $t('login.useApp') : $t('login.useRecovery')}
+        </button>
+        <button class="link" on:click={reset}>{$t('common.back')}</button>
+      </div>
+      <p class="lost muted small">{$t('login.lostAccess')}</p>
+    {/if}
   </div>
 
   {#if $appInfo}
@@ -201,6 +270,23 @@
   .link:hover:not(:disabled) {
     background: none;
     text-decoration: underline;
+  }
+
+  .error {
+    color: var(--danger);
+    margin: 0 0 12px;
+  }
+
+  .code-actions {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-top: 16px;
+  }
+
+  .lost {
+    margin: 14px 0 0;
   }
   @media (max-width: 480px) {
     .panel {

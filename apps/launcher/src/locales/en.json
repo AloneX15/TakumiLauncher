@@ -306,7 +306,18 @@
     "or": "or",
     "microsoft": "Sign in with Microsoft",
     "noAccount": "Don't have an account?",
-    "register": "Sign up"
+    "register": "Sign up",
+    "twoFactorTitle": "Two-step verification",
+    "twoFactorIntro": "Enter the 6-digit code from your authenticator app.",
+    "recoveryIntro": "Enter one of your recovery codes. Each one works only once.",
+    "code": "Code",
+    "recoveryCode": "Recovery code",
+    "verify": "Verify",
+    "verifying": "Checking…",
+    "wrongCode": "That code isn’t right. Check that the clock on your computer and your phone is correct, and try the next one.",
+    "useRecovery": "Don’t have your phone? Use a recovery code",
+    "useApp": "Use the code from the app",
+    "lostAccess": "If you lost your phone and your recovery codes, ask an administrator to turn off your two-step verification."
   },
   "accounts": {
     "intro": "The selected account is the one used to play. If you have a Microsoft account with Minecraft, it is used by default.",
