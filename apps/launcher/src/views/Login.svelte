@@ -277,12 +277,18 @@
     margin: 0 0 12px;
   }
 
+  /* One per line: the Spanish recovery link is too long to share a line with "Volver". */
   .code-actions {
     display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px 16px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
     margin-top: 16px;
+  }
+
+  /* Text links, not the 36px-tall buttons of app.css. */
+  .code-actions .link {
+    min-height: 0;
   }
 
   .lost {
