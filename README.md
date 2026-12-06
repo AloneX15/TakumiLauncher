@@ -57,9 +57,13 @@ The launcher is tied to **takumilabs.org**, whose code lives in
 
 ### Publishing a release
 
-`.github/workflows/release.yml` runs on `v*` tags: it builds the Windows installer, creates the GitHub release (the
-tag message becomes the notes; tags with `-` are pre-releases and go to the beta channel) and registers it on the
-website so it appears in Downloads and triggers the update notice.
+`.github/workflows/release.yml` runs on `v*` tags. It builds, in parallel, the Windows installer (NSIS `.exe`), a
+universal macOS `.dmg` (Intel and Apple Silicon) and a Linux AppImage and `.deb` (built on Ubuntu 22.04). None of them
+is code-signed yet: Windows SmartScreen and macOS Gatekeeper warn the first time (the downloads page explains how to
+open them). Once the `release` environment is approved it creates the GitHub release with every file (the tag message
+becomes the notes; tags with `-` are pre-releases and go to the beta channel) and registers it on the website so it
+appears in Downloads and triggers the update notice, which opens each system's own download. Pull requests that change
+the workflow run the builds only.
 
 ```bash
 # bump the version in Cargo.toml ([workspace.package]) and apps/launcher/src-tauri/tauri.conf.json first

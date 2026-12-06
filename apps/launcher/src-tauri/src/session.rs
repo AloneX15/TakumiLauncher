@@ -408,8 +408,38 @@ pub async fn get_news(state: AppStateRef<'_>) -> CmdResult<Vec<NewsItem>> {
 pub struct LauncherUpdate {
     pub version: String,
     pub notes: String,
+    /// What the update notice opens: the download for this system (see `for_system`).
     pub download_url: String,
     pub page_url: String,
+    /// Every file of the release (`GET /api/releases/latest`); not sent to the UI.
+    #[serde(default, skip_serializing)]
+    assets: Vec<UpdateAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateAsset {
+    platform: String,
+    download_url: String,
+}
+
+impl LauncherUpdate {
+    /// Points `download_url` at this system's download. The top-level `download_url` is the Windows installer;
+    /// macOS gets its `.dmg` from `assets`; Linux (AppImage or .deb, the user knows which one they use) and any
+    /// system without its own file get the downloads page.
+    fn for_system(mut self, os: &str) -> Self {
+        let platform = match os {
+            "windows" => return self,
+            "macos" => "macos",
+            _ => "",
+        };
+        self.download_url = self
+            .assets
+            .iter()
+            .find(|asset| !platform.is_empty() && asset.platform == platform)
+            .map(|asset| asset.download_url.clone())
+            .unwrap_or_else(|| self.page_url.clone());
+        self
+    }
 }
 
 /// The latest published release when it is newer than this build. Network
@@ -429,7 +459,7 @@ pub async fn check_launcher_update(state: AppStateRef<'_>) -> CmdResult<Option<L
     let Ok(latest) = response.json::<LauncherUpdate>().await else {
         return Ok(None);
     };
-    Ok(is_newer(&latest.version, env!("CARGO_PKG_VERSION")).then_some(latest))
+    Ok(is_newer(&latest.version, env!("CARGO_PKG_VERSION")).then(|| latest.for_system(std::env::consts::OS)))
 }
 
 /// Semver-style "a > b" (pre-releases sort before their release).
@@ -478,6 +508,27 @@ mod tests {
         assert!(!is_secure_web_url("ftp://takumilabs.org"));
         assert!(!is_secure_web_url("takumilabs.org"));
         assert!(!is_secure_web_url(""));
+    }
+
+    #[test]
+    fn update_link_for_each_system() {
+        let latest = r#"{"version":"0.1.1","notes":"","download_url":"https://w/setup","page_url":"https://w/descargas",
+            "sha256":"x","file_size":1,"assets":[
+              {"platform":"windows","kind":"setup","download_url":"https://w/setup","file_name":"a","file_size":1,"sha256":"x"},
+              {"platform":"macos","kind":"dmg","download_url":"https://w/dmg"},
+              {"platform":"linux","kind":"appimage","download_url":"https://w/appimage"},
+              {"platform":"linux","kind":"deb","download_url":"https://w/deb"}]}"#;
+        let parse = |json: &str| serde_json::from_str::<LauncherUpdate>(json).unwrap();
+        assert_eq!(parse(latest).for_system("windows").download_url, "https://w/setup");
+        assert_eq!(parse(latest).for_system("macos").download_url, "https://w/dmg");
+        // AppImage or .deb: the user picks on the downloads page.
+        assert_eq!(parse(latest).for_system("linux").download_url, "https://w/descargas");
+        // A release without a macOS file, from a website that does not send `assets` yet.
+        let old = r#"{"version":"0.1.0","notes":"","download_url":"https://w/setup","page_url":"https://w/descargas"}"#;
+        assert_eq!(parse(old).for_system("macos").download_url, "https://w/descargas");
+        assert_eq!(parse(old).for_system("windows").download_url, "https://w/setup");
+        // The UI never receives the file list.
+        assert!(serde_json::to_value(parse(latest)).unwrap().get("assets").is_none());
     }
 
     #[test]

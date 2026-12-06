@@ -54,29 +54,40 @@
   }
 </script>
 
-<header class="row">
-  <div>
-    <h1>{$t('nav.settings')}</h1>
-    <p class="muted">{$t('settings.intro')}</p>
-  </div>
-  <div class="spacer" />
-  <button class="primary" disabled={!dirty || saving} on:click={save}>{$t('settings.save')}</button>
+<header>
+  <h1>{$t('nav.settings')}</h1>
+  <p class="muted">{$t('settings.intro')}</p>
 </header>
+
+<!-- Launcher preferences: applied and saved the moment they change. -->
+<div class="group-head">
+  <div>
+    <div class="eyebrow">{$t('settings.groupLauncher')}</div>
+    <p class="muted small">{$t('settings.groupLauncherHelp')}</p>
+  </div>
+</div>
 
 <section class="card">
   <h2>{$t('app.appearance')}</h2>
   <p class="muted help">{$t('settings.appearanceHelp')}</p>
   <ThemeSelector />
-  <p class="muted small theme-note">{$t('settings.appliedNow')}</p>
-  <div class="language-field">
-    <span class="muted small">{$t('language.label')}</span>
-    <LanguageSelector />
-  </div>
+  <label class="row check motion">
+    <input type="checkbox" bind:checked={$experience.reducedMotion} />
+    <span>
+      {$t('settings.reduceMotion')}
+      <span class="muted small">· {$t('settings.reduceMotionHelp')}</span>
+    </span>
+  </label>
 </section>
 
 <section class="card">
-  <h2>{$t('settings.experience')}</h2>
-  <p class="muted help">{$t('settings.experienceHelp')}</p>
+  <h2>{$t('language.label')}</h2>
+  <p class="muted help">{$t('settings.languageHelp')}</p>
+  <div class="language-field"><LanguageSelector /></div>
+</section>
+
+<section class="card">
+  <h2>{$t('settings.sound')}</h2>
   <label class="row check preference">
     <input type="checkbox" bind:checked={$experience.sound} />
     <span>{$t('settings.sounds')}</span>
@@ -93,14 +104,28 @@
       bind:value={$experience.volume}
     />
   </label>
-  <label class="row check">
-    <input type="checkbox" bind:checked={$experience.reducedMotion} />
-    <span>
-      {$t('settings.reduceMotion')}
-      <span class="muted small">· {$t('settings.reduceMotionHelp')}</span>
-    </span>
-  </label>
 </section>
+
+{#if $appInfo}
+  <section class="card">
+    <h2>{$t('settings.data')}</h2>
+    <div class="row">
+      <code class="selectable path">{$appInfo.data_dir}</code>
+      <div class="spacer" />
+      <button on:click={() => attempt(invoke('open_data_folder'))}>{$t('settings.openFolder')}</button>
+    </div>
+  </section>
+{/if}
+
+<!-- Game defaults: saved together with the button. -->
+<div class="group-head game">
+  <div>
+    <div class="eyebrow">{$t('settings.groupGame')}</div>
+    <p class="muted small">{$t('settings.groupGameHelp')}</p>
+  </div>
+  <div class="spacer" />
+  <button class="primary" disabled={!dirty || saving} on:click={save}>{$t('settings.save')}</button>
+</div>
 
 <section class="card">
   <h2>{$t('settings.performance')}</h2>
@@ -196,17 +221,6 @@
   </label>
 </section>
 
-{#if $appInfo}
-  <section class="card">
-    <h2>{$t('settings.data')}</h2>
-    <div class="row">
-      <code class="selectable path">{$appInfo.data_dir}</code>
-      <div class="spacer" />
-      <button on:click={() => attempt(invoke('open_data_folder'))}>{$t('settings.openFolder')}</button>
-    </div>
-  </section>
-{/if}
-
 <style>
   header {
     margin-bottom: 22px;
@@ -231,19 +245,37 @@
   .help {
     margin-bottom: 14px;
   }
-  .theme-note {
-    margin-top: 12px;
+  .motion {
+    margin-top: 16px;
   }
   .language-field {
-    display: grid;
-    grid-template-columns: auto minmax(0, 220px);
-    align-items: center;
-    gap: 6px;
-    margin-top: 14px;
+    max-width: 260px;
   }
-  /* `section > .check` so it outranks `section > .row` below: long labels wrap their text, not the box. */
-  .check,
-  section > .check {
+
+  /* Two groups: launcher preferences (instant) and game defaults (saved with the button). */
+  .group-head {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    max-width: 720px;
+    margin: 0 0 12px;
+  }
+  .group-head.game {
+    margin-top: 30px;
+  }
+  .group-head p {
+    margin: 0;
+  }
+  .eyebrow {
+    color: var(--muted);
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    font-weight: 650;
+    margin-bottom: 5px;
+  }
+  /* Long labels wrap their text, never the checkbox onto its own line. */
+  .check {
     align-items: flex-start;
     flex-wrap: nowrap;
   }
@@ -251,7 +283,7 @@
     flex-shrink: 0;
     margin-top: 4px;
   }
-  section > .row {
+  section > .row:not(.check) {
     flex-wrap: wrap;
   }
 
