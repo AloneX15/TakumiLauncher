@@ -3,7 +3,7 @@
 //! Events emitted: `launch-status`, `launch-log`, `launch-exit`,
 //! `auth-done` and `auth-error`.
 
-use crate::accounts::{self, Accounts, MISSING_CLIENT_ID};
+use crate::accounts::{self, Accounts};
 use crate::install;
 use crate::launch::{self, LaunchSink};
 use crate::settings::{Settings, MIN_MEMORY_MB};
@@ -123,6 +123,7 @@ pub async fn create_instance(
     version: String,
     loader: ModLoader,
     loader_version: Option<String>,
+    takumi_skins: Option<bool>,
 ) -> CmdResult<Instance> {
     let manifest = state.version_manifest().await.map_err(fail)?;
     manifest.find(&version).map_err(fail)?;
@@ -135,11 +136,18 @@ pub async fn create_instance(
             Some(wanted) => available.iter().find(|v| v.version == wanted),
             None => install::default_loader_version(&available),
         };
-        let chosen = chosen.ok_or_else(|| format!("{loader} no está disponible para Minecraft {version}."))?;
+        let chosen = chosen.ok_or_else(|| {
+            types::t!(
+                "{loader} no está disponible para Minecraft {version}.",
+                "{loader} is not available for Minecraft {version}.",
+                loader = loader,
+                version = version
+            )
+        })?;
         Some(chosen.version.clone())
     };
 
-    state
+    let mut instance = state
         .instances
         .create(NewInstance {
             name,
@@ -147,7 +155,13 @@ pub async fn create_instance(
             mod_loader: loader,
             mod_loader_version,
         })
-        .map_err(fail)
+        .map_err(fail)?;
+    // Recommended (and the default); only a "no" the player confirmed is stored.
+    if takumi_skins == Some(false) {
+        instance.settings.takumi_skins = Some(false);
+        state.instances.save(&mut instance).map_err(fail)?;
+    }
+    Ok(instance)
 }
 
 /// Update the editable parts of an instance: its name and settings.
@@ -159,10 +173,18 @@ pub fn update_instance(
     settings: InstanceSettings,
 ) -> CmdResult<Instance> {
     if settings.width.is_some() != settings.height.is_some() {
-        return Err("Indica el ancho y el alto de la ventana, o ninguno.".into());
+        return Err(types::t!(
+            "Indica el ancho y el alto de la ventana, o ninguno.",
+            "Set both the window width and height, or neither."
+        )
+        .into());
     }
     if settings.memory_mb.is_some_and(|memory| memory < MIN_MEMORY_MB) {
-        return Err(format!("La memoria mínima es de {MIN_MEMORY_MB} MB."));
+        return Err(types::t!(
+            "La memoria mínima es de {mb} MB.",
+            "The minimum memory is {mb} MB.",
+            mb = MIN_MEMORY_MB
+        ));
     }
     let clean = |value: Option<String>| value.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
 
@@ -171,6 +193,8 @@ pub fn update_instance(
     instance.settings = InstanceSettings {
         java_path: clean(settings.java_path),
         jvm_args: clean(settings.jvm_args),
+        // Only "off" is stored, so the recommended default keeps applying.
+        takumi_skins: settings.takumi_skins.filter(|on| !on),
         ..settings
     };
     state.instances.save(&mut instance).map_err(fail)?;
@@ -180,7 +204,11 @@ pub fn update_instance(
 #[tauri::command]
 pub fn delete_instance(state: AppStateRef<'_>, id: Uuid) -> CmdResult<()> {
     if state.running.lock().unwrap().contains_key(&id) {
-        return Err("Detén el juego antes de eliminar la instancia.".into());
+        return Err(types::t!(
+            "Detén el juego antes de eliminar la instancia.",
+            "Stop the game before deleting the instance."
+        )
+        .into());
     }
     state.instances.delete(id).map_err(fail)
 }
@@ -188,11 +216,19 @@ pub fn delete_instance(state: AppStateRef<'_>, id: Uuid) -> CmdResult<()> {
 #[tauri::command]
 pub fn open_instance_folder(state: AppStateRef<'_>, id: Uuid) -> CmdResult<()> {
     if state.instances.get(id).is_ok_and(|instance| instance.managed.is_some()) {
-        return Err("Las instancias privadas no tienen carpeta accesible desde el launcher.".into());
+        return Err(types::t!(
+            "Las instancias privadas no tienen carpeta accesible desde el launcher.",
+            "Private instances have no folder you can open from the launcher."
+        )
+        .into());
     }
     let dir = state.instances.game_dir(id);
     if !dir.is_dir() {
-        return Err("La carpeta de la instancia no existe.".into());
+        return Err(types::t!(
+            "La carpeta de la instancia no existe.",
+            "The instance folder doesn't exist."
+        )
+        .into());
     }
     open_in_file_manager(&dir)
 }
@@ -218,9 +254,7 @@ pub fn set_active_account(state: AppStateRef<'_>, id: String) -> CmdResult<Accou
 /// the result arrives later as an `auth-done` or `auth-error` event.
 #[tauri::command]
 pub async fn start_microsoft_login(app: AppHandle, state: AppStateRef<'_>) -> CmdResult<DeviceCode> {
-    let client_id = Settings::load(&state.root)
-        .microsoft_client_id()
-        .ok_or(MISSING_CLIENT_ID)?;
+    let client_id = crate::settings::microsoft_client_id().ok_or(accounts::missing_client_id())?;
     let auth = MicrosoftAuth::new(state.http().clone(), client_id);
     let code = auth.start_device_flow().await.map_err(fail)?;
 
@@ -264,7 +298,7 @@ pub struct SettingsView {
 
 fn settings_view(settings: Settings) -> SettingsView {
     SettingsView {
-        microsoft_login_available: settings.microsoft_client_id().is_some(),
+        microsoft_login_available: crate::settings::microsoft_client_id().is_some(),
         settings,
     }
 }
@@ -276,8 +310,19 @@ pub fn get_settings(state: AppStateRef<'_>) -> SettingsView {
 
 #[tauri::command]
 pub fn save_settings(state: AppStateRef<'_>, mut settings: Settings) -> CmdResult<SettingsView> {
+    // The language has its own command and applies at once; a form opened earlier must not undo it.
+    settings.language = Settings::load(&state.root).language;
     settings.save(&state.root).map_err(fail)?;
     Ok(settings_view(settings))
+}
+
+/// Interface language ("es", "en"): also the language of the backend's messages from now on.
+#[tauri::command]
+pub fn set_language(state: AppStateRef<'_>, language: String) -> CmdResult<()> {
+    types::i18n::set(Some(&language));
+    let mut settings = Settings::load(&state.root);
+    settings.language = Some(types::i18n::code(types::i18n::lang()).to_string());
+    settings.save(&state.root).map_err(fail)
 }
 
 // ------------------------------------------------------------- launch
@@ -291,12 +336,21 @@ impl LaunchSink for EventSink {
     fn status(&self, stage: &str, progress: Option<DownloadProgress>) {
         let payload = json!({ "instance_id": self.id, "stage": stage, "progress": progress });
         let _ = self.app.emit_all("launch-status", payload);
+        if stage == "running" {
+            let state = self.app.state::<Arc<AppState>>();
+            crate::memory::game_started(&self.app, Settings::load(&state.root).minimize_on_launch);
+        }
     }
 
     fn log(&self, line: String) {
-        let _ = self
-            .app
-            .emit_all("launch-log", json!({ "instance_id": self.id, "line": line }));
+        let seq = self.app.state::<Arc<AppState>>().logs.push(self.id, line.clone());
+        // A suspended UI would only pile the lines up; it fetches the console when it comes back.
+        if !crate::memory::in_background() {
+            let _ = self.app.emit_all(
+                "launch-log",
+                json!({ "instance_id": self.id, "line": line, "seq": seq }),
+            );
+        }
     }
 
     fn private_update(&self, mut payload: serde_json::Value) {
@@ -314,24 +368,49 @@ pub fn launch_instance(app: AppHandle, state: AppStateRef<'_>, id: Uuid) -> CmdR
     {
         let mut running = state.running.lock().unwrap();
         if running.contains_key(&id) {
-            return Err("Esta instancia ya está en ejecución.".into());
+            return Err(types::t!(
+                "Esta instancia ya está en ejecución.",
+                "This instance is already running."
+            )
+            .into());
         }
         running.insert(id, Some(stop_tx));
     }
+    state.logs.clear(id);
 
     tauri::async_runtime::spawn(async move {
         let sink = EventSink { app: app.clone(), id };
         let result = launch::run(&state, id, stop_rx, &sink).await;
-        state.running.lock().unwrap().remove(&id);
+        let none_running = {
+            let mut running = state.running.lock().unwrap();
+            running.remove(&id);
+            running.is_empty()
+        };
 
         let payload = match result {
-            Ok(code) => json!({ "instance_id": id, "code": code, "error": null }),
+            Ok(code) => {
+                if let Some(code) = code.filter(|code| *code != 0) {
+                    sink.log(types::t!(
+                        "[Launcher] El juego terminó con código {code}.",
+                        "[Launcher] The game exited with code {code}.",
+                        code = code
+                    ));
+                }
+                json!({ "instance_id": id, "code": code, "error": null })
+            }
             Err(error) => {
                 let message = fail(error);
                 let error = (message != launch::CANCELLED).then_some(message);
+                if let Some(error) = &error {
+                    sink.log(format!("[Launcher] {error}"));
+                }
                 json!({ "instance_id": id, "code": null, "error": error })
             }
         };
+        // The console already holds the exit lines when the UI fetches it on coming back.
+        if none_running {
+            crate::memory::games_finished(&app);
+        }
         let _ = app.emit_all("launch-exit", payload);
     });
     Ok(())
@@ -354,7 +433,11 @@ pub async fn repair_instance(app: AppHandle, state: AppStateRef<'_>, id: Uuid) -
     {
         let mut running = state.running.lock().unwrap();
         if running.contains_key(&id) {
-            return Err("Esta instancia está en uso. Ciérrala antes de repararla.".into());
+            return Err(types::t!(
+                "Esta instancia está en uso. Ciérrala antes de repararla.",
+                "This instance is in use. Close it before repairing it."
+            )
+            .into());
         }
         running.insert(id, None);
     }
@@ -375,7 +458,11 @@ pub async fn sync_private_instance(app: AppHandle, state: AppStateRef<'_>, id: U
     {
         let mut running = state.running.lock().unwrap();
         if running.contains_key(&id) {
-            return Err("Esta instancia está en uso. Ciérrala antes de actualizarla.".into());
+            return Err(types::t!(
+                "Esta instancia está en uso. Ciérrala antes de actualizarla.",
+                "This instance is in use. Close it before updating it."
+            )
+            .into());
         }
         running.insert(id, None);
     }
@@ -391,11 +478,15 @@ pub async fn sync_private_instance(app: AppHandle, state: AppStateRef<'_>, id: U
 #[tauri::command]
 pub fn restart_private_instance(state: AppStateRef<'_>, id: Uuid) -> CmdResult<()> {
     if !state.running.lock().unwrap().contains_key(&id) {
-        return Err("La instancia no está en ejecución.".into());
+        return Err(types::t!("La instancia no está en ejecución.", "The instance is not running.").into());
     }
     let instance = state.instances.get(id).map_err(fail)?;
     if instance.managed.is_none() {
-        return Err("Solo las instancias privadas se reinician para actualizar.".into());
+        return Err(types::t!(
+            "Solo las instancias privadas se reinician para actualizar.",
+            "Only private instances restart to update."
+        )
+        .into());
     }
     crate::private_runtime::request_restart(&state.instances.game_dir(id)).map_err(fail)
 }
@@ -403,4 +494,49 @@ pub fn restart_private_instance(state: AppStateRef<'_>, id: Uuid) -> CmdResult<(
 #[tauri::command]
 pub fn running_instances(state: AppStateRef<'_>) -> Vec<Uuid> {
     state.running.lock().unwrap().keys().copied().collect()
+}
+
+/// What Ajustes shows about the PC: read when asked, nothing kept.
+#[derive(Serialize)]
+pub struct SystemView {
+    profile: crate::system_info::SystemProfile,
+    /// Most memory the game should get on this PC.
+    ceiling_mb: u32,
+    /// Automatic memory for a vanilla instance, as an example.
+    vanilla_mb: u32,
+}
+
+#[tauri::command]
+pub fn get_system_profile() -> SystemView {
+    let profile = crate::system_info::read(true);
+    let ceiling_mb = crate::tuning::ceiling_mb(profile.total_ram_mb);
+    let vanilla = crate::tuning::GameProfile {
+        loader: ModLoader::Vanilla,
+        mod_count: 0,
+    };
+    let vanilla_mb = crate::tuning::need_mb(profile.total_ram_mb, &vanilla).min(ceiling_mb);
+    SystemView {
+        profile,
+        ceiling_mb,
+        vanilla_mb,
+    }
+}
+
+/// Memory the launcher would give this instance automatically right now (for the instance settings).
+#[tauri::command]
+pub fn get_auto_memory(state: AppStateRef<'_>, id: Uuid) -> CmdResult<u32> {
+    let instance = state.instances.get(id).map_err(fail)?;
+    let profile = crate::system_info::read(false);
+    let game = crate::tuning::GameProfile {
+        loader: instance.mod_loader,
+        mod_count: crate::tuning::count_mods(&state.instances.game_dir(id)),
+    };
+    let ceiling = crate::tuning::ceiling_mb(profile.total_ram_mb);
+    Ok(crate::tuning::need_mb(profile.total_ram_mb, &game).min(ceiling))
+}
+
+/// Console of an instance in this session, for a UI that was suspended or reloaded.
+#[tauri::command]
+pub fn get_logs(state: AppStateRef<'_>, id: Uuid) -> crate::game_logs::LogSnapshot {
+    state.logs.snapshot(id)
 }

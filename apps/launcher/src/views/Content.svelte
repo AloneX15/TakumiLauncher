@@ -3,14 +3,15 @@
   import { invoke } from '../lib/api.js';
   import { compactNumber, loaderName, megabytes } from '../lib/format.js';
   import { attempt, launches, toast } from '../lib/stores.js';
+  import { t } from '../lib/i18n.js';
 
   export let instance;
 
   const dispatch = createEventDispatcher();
   const KINDS = [
-    { id: 'mod', label: 'Mods' },
-    { id: 'resourcepack', label: 'Paquetes de recursos' },
-    { id: 'shader', label: 'Shaders' },
+    { id: 'mod' },
+    { id: 'resourcepack' },
+    { id: 'shader' },
   ];
 
   let kind = instance.mod_loader === 'vanilla' ? 'resourcepack' : 'mod';
@@ -68,7 +69,7 @@
     withBusy(item, async () => {
       await invoke('update_content', args(item));
       forgetUpdate(item);
-      toast(`${item.title ?? item.filename} actualizado.`, 'success');
+      toast($t('content.updated', { name: item.title ?? item.filename }), 'success');
     });
 
   function forgetUpdate(item) {
@@ -82,7 +83,10 @@
     checking = false;
     if (!found) return;
     updates = Object.fromEntries(found.map((u) => [key(u), u.version_number]));
-    toast(found.length ? `${found.length} actualización(es) disponible(s).` : 'Todo está al día.', 'success');
+    toast(
+      found.length ? $t('content.updatesFound', { count: found.length }) : $t('content.upToDate'),
+      'success',
+    );
   }
 
   async function updateAll() {
@@ -118,12 +122,12 @@
     try {
       const report = await invoke('optimize_instance', { id: instance.id });
       if (report.installed.length > 0) {
-        toast(`Instalado: ${report.installed.join(', ')}`, 'success');
+        toast($t('content.installedList', { names: report.installed.join(', ') }), 'success');
       } else if (report.already.length > 0) {
-        toast('Esta instancia ya tiene los mods de rendimiento.', 'success');
+        toast($t('content.alreadyOptimized'), 'success');
       }
       if (report.unavailable.length > 0) {
-        toast(`Sin versión para esta instancia todavía: ${report.unavailable.join(', ')}`);
+        toast($t('content.unavailable', { names: report.unavailable.join(', ') }));
       }
     } catch (error) {
       toast(error, 'error');
@@ -135,8 +139,17 @@
   async function install(hit) {
     installing = { ...installing, [hit.project_id]: true };
     try {
-      const titles = await invoke('install_content', { id: instance.id, kind, project: hit.project_id });
-      toast(titles.length > 1 ? `Instalado: ${titles.join(', ')}` : `${titles[0]} instalado.`, 'success');
+      const titles = await invoke('install_content', {
+        id: instance.id,
+        kind,
+        project: hit.project_id,
+      });
+      toast(
+        titles.length > 1
+          ? $t('content.installedList', { names: titles.join(', ') })
+          : $t('content.installedOne', { name: titles[0] }),
+        'success',
+      );
     } catch (error) {
       toast(error, 'error');
     }
@@ -148,7 +161,7 @@
 
 <div class="page">
   <header class="row">
-    <button data-sound="close" on:click={() => dispatch('back')}>← Volver</button>
+    <button data-sound="close" on:click={() => dispatch('back')}>← {$t('common.back')}</button>
     <div class="heading">
       <h1>{instance.name}</h1>
       <p class="muted small">
@@ -161,51 +174,57 @@
   <div class="row bar">
     <div class="tabs">
       {#each KINDS as option}
-        <button class:selected={kind === option.id} on:click={() => (kind = option.id)}>{option.label}</button>
+        <button class:selected={kind === option.id} on:click={() => (kind = option.id)}>
+          {$t(`content.kind.${option.id}`)}
+        </button>
       {/each}
     </div>
     <div class="spacer" />
     <div class="tabs">
-      <button class:selected={tab === 'installed'} on:click={() => (tab = 'installed')}>Instalado</button>
-      <button class:selected={tab === 'browse'} on:click={() => (tab = 'browse')}>Explorar Modrinth</button>
+      <button class:selected={tab === 'installed'} on:click={() => (tab = 'installed')}>
+        {$t('content.installed')}
+      </button>
+      <button class:selected={tab === 'browse'} on:click={() => (tab = 'browse')}>
+        {$t('content.browse')}
+      </button>
     </div>
   </div>
 
   {#if running}
-    <p class="notice small">El juego está abierto: los cambios se aplicarán la próxima vez que lo inicies.</p>
+    <p class="notice small">{$t('content.gameOpen')}</p>
   {/if}
 
   {#if modsUnavailable}
     <div class="card empty">
-      <h2>Esta instancia es Vanilla</h2>
-      <p class="muted">Los mods necesitan un cargador. Crea una instancia con Fabric, Quilt, Forge o NeoForge.</p>
+      <h2>{$t('content.vanillaTitle')}</h2>
+      <p class="muted">{$t('content.vanillaText')}</p>
     </div>
   {:else if tab === 'installed'}
     <div class="row tools">
-      <span class="muted small">{visible.length} archivo(s)</span>
+      <span class="muted small">{$t('content.files', { count: visible.length })}</span>
       <div class="spacer" />
       {#if updateCount > 0}
-        <button class="primary" on:click={updateAll}>Actualizar todo ({updateCount})</button>
+        <button class="primary" on:click={updateAll}>{$t('content.updateAll', { count: updateCount })}</button>
       {/if}
       {#if kind === 'mod'}
         <button
           disabled={optimizing}
-          title="Instala los mods de rendimiento que falten: Sodium, Lithium, FerriteCore, Entity Culling e ImmediatelyFast"
+          title={$t('content.optimizeTitle')}
           on:click={optimize}
         >
-          {optimizing ? 'Optimizando…' : 'Optimizar rendimiento'}
+          {optimizing ? $t('content.optimizing') : $t('content.optimize')}
         </button>
       {/if}
       <button disabled={checking || items.length === 0} on:click={checkUpdates}>
-        {checking ? 'Buscando…' : 'Buscar actualizaciones'}
+        {checking ? $t('content.searching') : $t('content.checkUpdates')}
       </button>
     </div>
 
     {#if visible.length === 0}
       <div class="card empty">
-        <h2>Nada instalado todavía</h2>
-        <p class="muted">Busca contenido en Modrinth o copia archivos a la carpeta de la instancia.</p>
-        <button class="primary" on:click={() => (tab = 'browse')}>Explorar Modrinth</button>
+        <h2>{$t('content.emptyTitle')}</h2>
+        <p class="muted">{$t('content.emptyText')}</p>
+        <button class="primary" on:click={() => (tab = 'browse')}>{$t('content.browse')}</button>
       </div>
     {:else}
       <div class="list">
@@ -220,25 +239,38 @@
               <div class="title">{item.title ?? item.filename}</div>
               <div class="muted small ellipsis">
                 {item.version_number ? `${item.version_number} · ` : ''}{megabytes(item.size)}
-                {#if !item.title}· añadido a mano{/if}
+                {#if !item.title}· {$t('content.manual')}{/if}
               </div>
             </div>
             {#if updates[key(item)]}
               <button class="primary" disabled={busy[key(item)]} on:click={() => update(item)}>
-                Actualizar a {updates[key(item)]}
+                {$t('content.updateTo', { version: updates[key(item)] })}
               </button>
             {/if}
-            <label class="row switch" title={item.enabled ? 'Desactivar' : 'Activar'}>
-              <input type="checkbox" checked={item.enabled} disabled={busy[key(item)]} on:change={() => toggle(item)} />
-              <span class="small">{item.enabled ? 'Activo' : 'Inactivo'}</span>
+            <label class="row switch" title={item.enabled ? $t('content.disable') : $t('content.enable')}>
+              <input
+                type="checkbox"
+                checked={item.enabled}
+                disabled={busy[key(item)]}
+                on:change={() => toggle(item)}
+              />
+              <span class="small">{item.enabled ? $t('content.active') : $t('content.inactive')}</span>
             </label>
-            <button class="ghost danger" disabled={busy[key(item)]} on:click={() => remove(item)}>Eliminar</button>
+            <button class="ghost danger" disabled={busy[key(item)]} on:click={() => remove(item)}>
+              {$t('common.delete')}
+            </button>
           </div>
         {/each}
       </div>
     {/if}
   {:else}
-    <input class="search" bind:value={query} placeholder="Buscar en Modrinth…" spellcheck="false" />
+    <input
+      class="search"
+      aria-label={$t('content.searchLabel')}
+      bind:value={query}
+      placeholder={$t('content.searchPlaceholder')}
+      spellcheck="false"
+    />
     {#if results}
       <div class="list">
         {#each results.hits as hit (hit.project_id)}
@@ -249,31 +281,39 @@
               <div class="placeholder">{hit.title[0].toUpperCase()}</div>
             {/if}
             <div class="text">
-              <div class="title">{hit.title} <span class="muted small">de {hit.author}</span></div>
+              <div class="title">{hit.title} <span class="muted small">{$t('content.by', { author: hit.author })}</span></div>
               <div class="muted small clamp">{hit.description}</div>
             </div>
-            <span class="muted small downloads">{compactNumber(hit.downloads)} descargas</span>
+            <span class="muted small downloads">{$t('content.downloads', { count: hit.downloads, n: compactNumber(hit.downloads) })}</span>
             {#if installedProjects.has(hit.project_id)}
-              <button disabled>Instalado</button>
+              <button disabled>{$t('content.installed')}</button>
             {:else}
-              <button class="primary" disabled={installing[hit.project_id]} on:click={() => install(hit)}>
-                {installing[hit.project_id] ? 'Instalando…' : 'Instalar'}
+              <button
+                class="primary"
+                disabled={installing[hit.project_id]}
+                on:click={() => install(hit)}
+              >
+                {installing[hit.project_id] ? $t('content.installing') : $t('content.install')}
               </button>
             {/if}
           </div>
         {:else}
           <div class="card empty">
-            <p class="muted">Sin resultados compatibles con Minecraft {instance.minecraft_version}.</p>
+            <p class="muted">{$t('content.noResults', { version: instance.minecraft_version })}</p>
           </div>
         {/each}
       </div>
       {#if results.hits.length < results.total_hits}
-        <button class="more" disabled={searching} on:click={() => search(kind, query, results.hits.length)}>
-          {searching ? 'Cargando…' : 'Cargar más'}
+        <button
+          class="more"
+          disabled={searching}
+          on:click={() => search(kind, query, results.hits.length)}
+        >
+          {searching ? $t('common.loading') : $t('content.loadMore')}
         </button>
       {/if}
     {:else}
-      <p class="muted">Buscando…</p>
+      <p class="muted">{$t('content.searching')}</p>
     {/if}
   {/if}
 </div>
@@ -316,7 +356,7 @@
   }
 
   .notice {
-    color: #e8b84a;
+    color: var(--warning);
   }
 
   .empty {
@@ -401,5 +441,52 @@
 
   .more {
     align-self: center;
+  }
+  .bar,
+  .tools {
+    flex-wrap: wrap;
+  }
+  .tabs {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .tabs button {
+    flex: 1 1 auto;
+  }
+  .item > button,
+  .switch {
+    flex-shrink: 0;
+  }
+  @container (max-width: 650px) {
+    .bar > .spacer,
+    .tools > .spacer {
+      display: none;
+    }
+    .bar > .tabs {
+      flex: 1 1 100%;
+    }
+    .tools > button {
+      flex: 1 1 auto;
+    }
+    .tools > span {
+      flex-basis: 100%;
+    }
+    .item {
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .text {
+      flex-basis: calc(100% - 60px);
+    }
+    .item > button {
+      flex: 1 1 auto;
+    }
+    .title {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .downloads {
+      flex: 1;
+    }
   }
 </style>

@@ -2,6 +2,8 @@
 //!
 //! Shared type definitions for the launcher and related services.
 
+pub mod i18n;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -51,6 +53,17 @@ pub struct InstanceSettings {
     pub jvm_args: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// `Some(false)` when the player chose not to use Takumi Skins in this instance. `None` (the default, also for
+    /// instances created before the option existed) installs it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub takumi_skins: Option<bool>,
+}
+
+impl Instance {
+    /// Whether the launcher installs Takumi Skins here (only possible with a mod loader).
+    pub fn uses_takumi_skins(&self) -> bool {
+        self.settings.takumi_skins != Some(false)
+    }
 }
 
 /// Supported mod loaders

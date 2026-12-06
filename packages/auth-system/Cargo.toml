@@ -9,6 +9,7 @@ license.workspace = true
 path = "src/lib.rs"
 
 [dependencies]
+types.workspace = true
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json.workspace = true

@@ -2,9 +2,14 @@
   import { onMount } from 'svelte';
   import { invoke, openExternal } from '../lib/api.js';
   import { appInfo } from '../lib/stores.js';
+  import { locale, t } from '../lib/i18n.js';
 
-  const CATEGORY = { news: 'Noticia', update: 'Actualización', blog: 'Blog' };
-  const dateFormat = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+  const CATEGORIES = ['news', 'update', 'blog'];
+  $: dateFormat = new Intl.DateTimeFormat($locale, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
 
   let posts = [];
   let loading = true;
@@ -26,38 +31,38 @@
 
 <header class="row">
   <div>
-    <h1>Noticias</h1>
-    <p class="muted">Novedades y actualizaciones de Takumi.</p>
+    <h1>{$t('nav.news')}</h1>
+    <p class="muted">{$t('news.intro')}</p>
   </div>
   <div class="spacer" />
-  <button on:click={load} disabled={loading}>Actualizar</button>
+  <button on:click={load} disabled={loading}>{$t('news.refresh')}</button>
   {#if $appInfo}
-    <button on:click={() => openExternal(`${$appInfo.web_url}/noticias`)}>Abrir en la web</button>
+    <button on:click={() => openExternal(`${$appInfo.web_url}/noticias`)}>{$t('news.openWeb')}</button>
   {/if}
 </header>
 
 {#if loading && posts.length === 0}
-  <p class="muted">Cargando noticias…</p>
+  <p class="muted">{$t('news.loading')}</p>
 {:else if error}
   <div class="card">
     <p>{error}</p>
-    <button on:click={load}>Reintentar</button>
+    <button on:click={load}>{$t('common.retry')}</button>
   </div>
 {:else if posts.length === 0}
-  <div class="card muted">Todavía no hay noticias publicadas.</div>
+  <div class="card muted">{$t('news.empty')}</div>
 {:else}
   <div class="list">
     {#each posts as post (post.slug)}
       <button class="card post" on:click={() => openExternal(post.url)}>
         <div class="row meta">
-          <span class="badge accent">{CATEGORY[post.category] ?? post.category}</span>
+          <span class="badge accent">{CATEGORIES.includes(post.category) ? $t(`news.category.${post.category}`) : post.category}</span>
           {#if post.published_at}
             <span class="muted small">{dateFormat.format(new Date(post.published_at))}</span>
           {/if}
         </div>
         <h2>{post.title}</h2>
         {#if post.excerpt}<p class="muted">{post.excerpt}</p>{/if}
-        <span class="more small">Leer más →</span>
+        <span class="more small">{$t('news.readMore')} →</span>
       </button>
     {/each}
   </div>
@@ -91,6 +96,7 @@
 
   .meta {
     margin-bottom: 8px;
+    flex-wrap: wrap;
   }
 
   h2 {
@@ -106,5 +112,10 @@
 
   .card p {
     margin-bottom: 0;
+  }
+  @container (max-width: 520px) {
+    header > button {
+      flex: 1 1 auto;
+    }
   }
 </style>

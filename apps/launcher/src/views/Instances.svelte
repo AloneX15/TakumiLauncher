@@ -7,6 +7,7 @@
   import ModpackModal from '../components/ModpackModal.svelte';
   import Icon from '../components/Icon.svelte';
   import PrivateInstances from '../components/PrivateInstances.svelte';
+  import { t } from '../lib/i18n.js';
 
   const dispatch = createEventDispatcher();
 
@@ -19,7 +20,7 @@
 
   function play(instance) {
     if (!$accounts.active) {
-      toast('Añade una cuenta antes de jugar.', 'error');
+      toast($t('instances.addAccountFirst'), 'error');
       dispatch('accounts');
       return;
     }
@@ -29,23 +30,23 @@
 
 <header class="row">
   <div>
-    <div class="eyebrow">TU ESPACIO DE JUEGO</div>
-    <h1>Instancias <span class="count">{own.length}</span></h1>
-    <p class="muted">Cada instancia tiene sus propios mundos, mods y ajustes.</p>
+    <div class="eyebrow">{$t('instances.eyebrow')}</div>
+    <h1>{$t('nav.instances')} <span class="count">{own.length}</span></h1>
+    <p class="muted">{$t('instances.intro')}</p>
   </div>
   <div class="spacer" />
-  <button on:click={() => (importing = true)}>Instalar modpack</button>
-  <button class="primary" on:click={() => (creating = true)}>+ Nueva instancia</button>
+  <button on:click={() => (importing = true)}>{$t('instances.installModpack')}</button>
+  <button class="primary" on:click={() => (creating = true)}>+ {$t('instances.new')}</button>
 </header>
 
-<section class="welcome" aria-label="Tu biblioteca de Minecraft">
+<section class="welcome" aria-label={$t('instances.library')}>
   <div class="welcome-copy">
-    <div class="eyebrow">MINECRAFT, A TU MANERA</div>
-    <h2>Tu próxima aventura<br />empieza aquí<span>.</span></h2>
-    <p class="muted">Tus mundos, tus mods, tus reglas.<br />Todo preparado para volver a jugar.</p>
-    <button class="ghost welcome-action" on:click={() => (creating = true)}
-      >Crear una instancia <Icon name="arrow" size={16} /></button
-    >
+    <div class="eyebrow">{$t('instances.welcomeEyebrow')}</div>
+    <h2>{$t('instances.welcomeTitle1')}<br />{$t('instances.welcomeTitle2')}<span>.</span></h2>
+    <p class="muted">{$t('instances.welcomeText1')}<br />{$t('instances.welcomeText2')}</p>
+    <button class="ghost welcome-action" on:click={() => (creating = true)}>
+      {$t('instances.create')} <Icon name="arrow" size={16} />
+    </button>
   </div>
   <div class="world" aria-hidden="true">
     <div class="orbit orbit-one"></div>
@@ -62,9 +63,9 @@
 {#if own.length === 0}
   <div class="card empty">
     <div class="empty-icon"><Icon name="instances" size={26} /></div>
-    <h2>Todavía no tienes instancias</h2>
-    <p class="muted">Crea una para elegir la versión de Minecraft y el cargador de mods.</p>
-    <button class="primary" on:click={() => (creating = true)}>Crear mi primera instancia</button>
+    <h2>{$t('instances.emptyTitle')}</h2>
+    <p class="muted">{$t('instances.emptyText')}</p>
+    <button class="primary" on:click={() => (creating = true)}>{$t('instances.createFirst')}</button>
   </div>
 {:else}
   <div class="grid">
@@ -110,30 +111,32 @@
           </div>
         {:else}
           <div class="status muted small">
-            {instance.last_played ? `Jugado ${timeAgo(instance.last_played)}` : 'Sin estrenar'}
+            {instance.last_played
+              ? $t('instances.played', { when: timeAgo(instance.last_played) })
+              : $t('instances.neverPlayed')}
           </div>
         {/if}
 
         <div class="row actions">
           {#if state}
             <button class="main" on:click={() => stop(instance.id)}>
-              {state.stage === 'running' ? 'Detener' : 'Cancelar'}
+              {state.stage === 'running' ? $t('common.stop') : $t('common.cancel')}
             </button>
           {:else}
-            <button class="primary main" on:click={() => play(instance)}
-              ><Icon name="play" size={14} /> Jugar</button
-            >
+            <button class="primary main" on:click={() => play(instance)}>
+              <Icon name="play" size={14} /> {$t('common.play')}
+            </button>
           {/if}
           <button
-            title="Mods, paquetes de recursos y shaders"
+            title={$t('instances.contentTitle')}
             on:click={() => dispatch('content', instance.id)}
           >
-            Contenido
+            {$t('instances.content')}
           </button>
-          <button title="Consola" on:click={() => dispatch('console', instance.id)}>Consola</button>
-          <button title="Ajustes" aria-label="Ajustes" on:click={() => (editing = instance)}
-            >⚙</button
-          >
+          <button title={$t('instances.console')} on:click={() => dispatch('console', instance.id)}>{$t('instances.console')}</button>
+          <button title={$t('nav.settings')} aria-label={$t('nav.settings')} on:click={() => (editing = instance)}>
+            ⚙
+          </button>
         </div>
       </article>
     {/each}
@@ -242,7 +245,8 @@
     color: var(--accent);
     filter: drop-shadow(0 12px 28px rgba(220, 20, 60, 0.3));
     transform: rotate(-12deg);
-    animation: float 7s ease-in-out infinite;
+    /* Finite: an endless animation keeps the GPU process drawing 60 frames a second while idle. */
+    animation: float 7s ease-in-out 2;
   }
   .orbit {
     position: absolute;
@@ -467,6 +471,33 @@
     }
     .world {
       width: 180px;
+    }
+  }
+  @container (max-width: 520px) {
+    .welcome {
+      padding: 24px 20px;
+      min-height: 220px;
+    }
+    .welcome h2 {
+      font-size: 27px;
+    }
+    .world {
+      position: absolute;
+      right: -65px;
+      opacity: 0.18;
+      pointer-events: none;
+    }
+    .welcome-copy {
+      max-width: 100%;
+    }
+    .instance {
+      gap: 12px;
+    }
+    .actions .main {
+      flex-basis: 100%;
+    }
+    header > button {
+      flex: 1 1 auto;
     }
   }
 </style>

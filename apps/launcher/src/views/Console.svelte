@@ -2,6 +2,7 @@
   import { afterUpdate, createEventDispatcher } from 'svelte';
   import { describeLaunch } from '../lib/format.js';
   import { launch, launches, logs, stop, toast } from '../lib/stores.js';
+  import { t } from '../lib/i18n.js';
 
   export let instance;
 
@@ -24,28 +25,35 @@
   async function copy() {
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
-      toast('Registro copiado.', 'success');
+      toast($t('console.copied'), 'success');
     } catch {
-      toast('No se pudo copiar el registro.', 'error');
+      toast($t('console.copyFailed'), 'error');
     }
   }
 
-  const levelOf = (line) => /\b(ERROR|FATAL)\b|Exception|^\[Launcher\]/.test(line) ? 'error' : /\bWARN\b/.test(line) ? 'warn' : '';
+  const levelOf = (line) =>
+    /\b(ERROR|FATAL)\b|Exception|^\[Launcher\]/.test(line)
+      ? 'error'
+      : /\bWARN\b/.test(line)
+        ? 'warn'
+        : '';
 </script>
 
 <div class="console">
   <header class="row">
-    <button data-sound="close" on:click={() => dispatch('back')}>← Volver</button>
+    <button data-sound="close" on:click={() => dispatch('back')}>← {$t('common.back')}</button>
     <div class="heading">
       <h1>{instance.name}</h1>
-      <p class="muted small">{state ? describeLaunch(state).label : 'Detenido'}</p>
+      <p class="muted small">{state ? describeLaunch(state).label : $t('console.stopped')}</p>
     </div>
     <div class="spacer" />
-    <button disabled={lines.length === 0} on:click={copy}>Copiar registro</button>
+    <button disabled={lines.length === 0} on:click={copy}>{$t('console.copy')}</button>
     {#if state}
-      <button on:click={() => stop(instance.id)}>{state.stage === 'running' ? 'Detener' : 'Cancelar'}</button>
+      <button on:click={() => stop(instance.id)}>
+        {state.stage === 'running' ? $t('common.stop') : $t('common.cancel')}
+      </button>
     {:else}
-      <button class="primary" on:click={() => launch(instance.id)}>Jugar</button>
+      <button class="primary" on:click={() => launch(instance.id)}>{$t('common.play')}</button>
     {/if}
   </header>
 
@@ -53,7 +61,7 @@
     {#each lines as line}
       <div class={levelOf(line)}>{line}</div>
     {:else}
-      <div class="muted">La salida del juego aparecerá aquí cuando lo inicies.</div>
+      <div class="muted">{$t('console.empty')}</div>
     {/each}
   </div>
 </div>
@@ -62,7 +70,7 @@
   .console {
     display: flex;
     flex-direction: column;
-    height: 100%;
+    height: max(320px, calc(100dvh - 80px));
     gap: 16px;
   }
 
@@ -82,7 +90,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    background: #08080b;
+    background: var(--console-bg);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 12px 14px;
@@ -99,6 +107,29 @@
   }
 
   .warn {
-    color: #e8b84a;
+    color: var(--warning);
+  }
+  header {
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .heading {
+    flex: 1;
+  }
+  @media (max-width: 760px) {
+    .console {
+      height: max(320px, calc(100dvh - 190px));
+    }
+  }
+  @container (max-width: 520px) {
+    header > .spacer {
+      display: none;
+    }
+    header > button {
+      flex: 1 1 auto;
+    }
+    .heading {
+      flex: 1 1 55%;
+    }
   }
 </style>

@@ -1,7 +1,7 @@
 import { writable, get } from 'svelte/store';
 
 const KEY = 'takumi-experience';
-const defaults = { sound: true, volume: 35, reducedMotion: false };
+const defaults = { sound: true, volume: 35, reducedMotion: false, theme: 'system' };
 let saved;
 try {
   saved = JSON.parse(localStorage.getItem(KEY) ?? 'null');
@@ -15,11 +15,33 @@ export const experience = writable({
     ? Math.min(100, Math.max(0, saved.volume))
     : defaults.volume,
   reducedMotion: saved?.reducedMotion === true,
+  theme: ['light', 'dark', 'system'].includes(saved?.theme) ? saved.theme : defaults.theme,
 });
+
+// Run before constructing the app so the first frame uses the saved appearance.
+const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+function applyAppearance(value) {
+  document.documentElement.dataset.theme =
+    value.theme === 'system' ? (systemTheme.matches ? 'dark' : 'light') : value.theme;
+  document.documentElement.dataset.reducedMotion = String(value.reducedMotion);
+}
+applyAppearance(get(experience));
 
 let context;
 let lastClick = 0;
 let mounted = false;
+let idleTimer;
+// An open AudioContext keeps a WebView2 audio process alive (~8 MB); close it between bursts of clicks.
+const AUDIO_IDLE_MS = 4000;
+
+function closeAudioWhenIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    const idle = context;
+    context = undefined;
+    void idle?.close().catch(() => {});
+  }, AUDIO_IDLE_MS);
+}
 
 /** Short, softly enveloped tones; no downloads or audio files required. */
 async function playSound(kind) {
@@ -32,6 +54,7 @@ async function playSound(kind) {
     const AudioContext = window.AudioContext ?? window.webkitAudioContext;
     if (!AudioContext) return;
     context ??= new AudioContext();
+    closeAudioWhenIdle();
     if (context.state === 'suspended') await context.resume();
     if (!get(experience).sound || context.state !== 'running') return;
     const start = context.currentTime;
@@ -65,17 +88,19 @@ export function playCloseSound() {
 export function mountExperience() {
   mounted = true;
   const unsubscribe = experience.subscribe((value) => {
-    document.documentElement.dataset.reducedMotion = String(value.reducedMotion);
+    applyAppearance(value);
     try {
       localStorage.setItem(KEY, JSON.stringify(value));
     } catch {
       /* Optional persistence. */
     }
   });
+  const onSystemTheme = () => applyAppearance(get(experience));
+  systemTheme.addEventListener('change', onSystemTheme);
   const onClick = (event) => {
     if (!event.isTrusted || !(event.target instanceof Element)) return;
     const control = event.target.closest(
-      'button, a[href], input[type="checkbox"], input[type="radio"], select'
+      'button, a[href], input[type="checkbox"], input[type="radio"], select',
     );
     if (!control || control.matches(':disabled') || control.closest('[data-sound="off"]')) return;
     void playSound(
@@ -83,14 +108,16 @@ export function mountExperience() {
         ? 'close'
         : control.classList.contains('primary')
           ? 'primary'
-          : 'click'
+          : 'click',
     );
   };
   document.addEventListener('click', onClick, true);
   return () => {
     mounted = false;
     unsubscribe();
+    systemTheme.removeEventListener('change', onSystemTheme);
     document.removeEventListener('click', onClick, true);
+    clearTimeout(idleTimer);
     void context?.close().catch(() => {});
     context = undefined;
   };

@@ -74,8 +74,10 @@ impl ContentKind {
     }
 
     fn loaders_for(self, instance: &Instance) -> anyhow::Result<Vec<&'static str>> {
-        self.loaders(instance.mod_loader)
-            .context("Las instancias Vanilla no admiten mods. Crea una con Fabric, Quilt, Forge o NeoForge.")
+        self.loaders(instance.mod_loader).context(types::t!(
+            "Las instancias Vanilla no admiten mods. Crea una con Fabric, Quilt, Forge o NeoForge.",
+            "Vanilla instances don't support mods. Create one with Fabric, Quilt, Forge or NeoForge."
+        ))
     }
 }
 
@@ -165,18 +167,34 @@ async fn get<T: DeserializeOwned>(http: &Client, path: &str, query: &[(&str, Str
         .query(query)
         .send()
         .await
-        .map_err(|e| anyhow::anyhow!("No se pudo conectar con Modrinth: {}", e.without_url()))?;
+        .map_err(|e| {
+            anyhow::anyhow!(types::t!(
+                "No se pudo conectar con Modrinth: {e}",
+                "Couldn't connect to Modrinth: {e}",
+                e = e.without_url()
+            ))
+        })?;
     if !response.status().is_success() {
-        bail!("Modrinth respondió HTTP {}", response.status());
+        bail!(types::t!(
+            "Modrinth respondió HTTP {s}",
+            "Modrinth answered HTTP {s}",
+            s = response.status()
+        ));
     }
-    response.json().await.context("Respuesta de Modrinth no válida.")
+    response.json().await.context(types::t!(
+        "Respuesta de Modrinth no válida.",
+        "Invalid Modrinth response."
+    ))
 }
 
 /// Modrinth identifiers are short base62 strings; anything else is rejected
 /// before it is placed in a URL.
 fn check_id(id: &str) -> anyhow::Result<&str> {
     if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-        bail!("Identificador de Modrinth no válido.");
+        bail!(types::t!(
+            "Identificador de Modrinth no válido.",
+            "Invalid Modrinth identifier."
+        ));
     }
     Ok(id)
 }
@@ -308,11 +326,15 @@ fn content_dir(state: &AppState, instance: &Instance, kind: ContentKind) -> Path
 /// Path of an existing content file, validating the name first.
 fn content_file(state: &AppState, instance: &Instance, kind: ContentKind, filename: &str) -> anyhow::Result<PathBuf> {
     if !is_safe_file_name(filename) {
-        bail!("Nombre de archivo no válido.");
+        bail!(types::t!("Nombre de archivo no válido.", "Invalid file name."));
     }
     let path = content_dir(state, instance, kind).join(filename);
     if !path.is_file() {
-        bail!("El archivo ya no existe: {filename}");
+        bail!(types::t!(
+            "El archivo ya no existe: {f}",
+            "The file no longer exists: {f}",
+            f = filename
+        ));
     }
     Ok(path)
 }
@@ -373,14 +395,20 @@ pub fn set_enabled(
         format!("{active_name}{DISABLED_SUFFIX}")
     };
     if target != filename {
-        std::fs::rename(&path, path.with_file_name(target)).context("No se pudo cambiar el estado del archivo.")?;
+        std::fs::rename(&path, path.with_file_name(target)).context(types::t!(
+            "No se pudo cambiar el estado del archivo.",
+            "Couldn't change the file's state."
+        ))?;
     }
     Ok(())
 }
 
 pub fn remove(state: &AppState, instance: &Instance, kind: ContentKind, filename: &str) -> anyhow::Result<()> {
     let path = content_file(state, instance, kind, filename)?;
-    std::fs::remove_file(path).context("No se pudo eliminar (¿está el juego abierto?).")?;
+    std::fs::remove_file(path).context(types::t!(
+        "No se pudo eliminar (¿está el juego abierto?).",
+        "Couldn't delete it (is the game open?)."
+    ))?;
     let mut index = load_index(state, instance);
     if index.remove(&index_key(kind, filename)).is_some() {
         save_index(state, instance, &index)?;
@@ -396,7 +424,9 @@ async fn install_version(
     version: &Version,
     index: &mut Index,
 ) -> anyhow::Result<String> {
-    let file = version.primary_file().context("La versión no tiene archivos.")?;
+    let file = version
+        .primary_file()
+        .context(types::t!("La versión no tiene archivos.", "The version has no files."))?;
     let lower = file.filename.to_lowercase();
     if !is_safe_file_name(&file.filename) || !kind.extensions().iter().any(|ext| lower.ends_with(ext)) {
         bail!("Archivo no admitido: {}", file.filename);
@@ -442,7 +472,10 @@ pub async fn install_project(
     let mut index = load_index(state, instance);
     let mut present: HashSet<String> = index.values().map(|e| e.project_id.clone()).collect();
     if present.contains(project) {
-        bail!("Ya está instalado en esta instancia.");
+        bail!(types::t!(
+            "Ya está instalado en esta instancia.",
+            "It's already installed in this instance."
+        ));
     }
 
     let mut installed = Vec::new();
@@ -456,12 +489,20 @@ pub async fn install_project(
                 Some(id) => get::<Version>(state.http(), &format!("/version/{}", check_id(&id)?), &[]).await?,
                 None => {
                     preferred_version(project_versions(state.http(), &project_id, &loaders, Some(game_version)).await?)
-                        .with_context(|| {
-                            if installed.is_empty() {
-                                format!("No hay ninguna versión compatible con Minecraft {game_version}.")
+                        .ok_or_else(|| {
+                            anyhow::Error::new(NoCompatibleVersion(if installed.is_empty() {
+                                types::t!(
+                                    "No hay ninguna versión compatible con Minecraft {v}.",
+                                    "There's no version compatible with Minecraft {v}.",
+                                    v = game_version
+                                )
                             } else {
-                                format!("Una dependencia ({project_id}) no tiene versión compatible.")
-                            }
+                                types::t!(
+                                    "Una dependencia ({p}) no tiene versión compatible.",
+                                    "A dependency ({p}) has no compatible version.",
+                                    p = project_id
+                                )
+                            }))
                         })?
                 }
             };
@@ -534,11 +575,24 @@ async fn find_updates(
             }))
             .send()
             .await
-            .map_err(|e| anyhow::anyhow!("No se pudo conectar con Modrinth: {}", e.without_url()))?;
+            .map_err(|e| {
+                anyhow::anyhow!(types::t!(
+                    "No se pudo conectar con Modrinth: {e}",
+                    "Couldn't connect to Modrinth: {e}",
+                    e = e.without_url()
+                ))
+            })?;
         if !response.status().is_success() {
-            bail!("Modrinth respondió HTTP {}", response.status());
+            bail!(types::t!(
+                "Modrinth respondió HTTP {s}",
+                "Modrinth answered HTTP {s}",
+                s = response.status()
+            ));
         }
-        let latest: HashMap<String, Version> = response.json().await.context("Respuesta de Modrinth no válida.")?;
+        let latest: HashMap<String, Version> = response.json().await.context(types::t!(
+            "Respuesta de Modrinth no válida.",
+            "Invalid Modrinth response."
+        ))?;
         for (hash, version) in latest {
             let Some(filename) = by_hash.get(&hash) else { continue };
             let is_same = version.files.iter().any(|f| f.hashes.sha1.eq_ignore_ascii_case(&hash));
@@ -574,7 +628,10 @@ pub async fn update(state: &AppState, instance: &Instance, kind: ContentKind, fi
         .await?
         .into_iter()
         .next()
-        .context("Ya está en la última versión compatible.")?;
+        .context(types::t!(
+            "Ya está en la última versión compatible.",
+            "It's already on the latest compatible version."
+        ))?;
 
     let was_enabled = !filename.ends_with(DISABLED_SUFFIX);
     let mut index = load_index(state, instance);
@@ -654,11 +711,24 @@ async fn installed_mod_projects(state: &AppState, instance: &Instance) -> anyhow
         .json(&json!({ "hashes": hashes, "algorithm": "sha1" }))
         .send()
         .await
-        .map_err(|e| anyhow::anyhow!("No se pudo conectar con Modrinth: {}", e.without_url()))?;
+        .map_err(|e| {
+            anyhow::anyhow!(types::t!(
+                "No se pudo conectar con Modrinth: {e}",
+                "Couldn't connect to Modrinth: {e}",
+                e = e.without_url()
+            ))
+        })?;
     if !response.status().is_success() {
-        bail!("Modrinth respondió HTTP {}", response.status());
+        bail!(types::t!(
+            "Modrinth respondió HTTP {s}",
+            "Modrinth answered HTTP {s}",
+            s = response.status()
+        ));
     }
-    let known: HashMap<String, Version> = response.json().await.context("Respuesta de Modrinth no válida.")?;
+    let known: HashMap<String, Version> = response.json().await.context(types::t!(
+        "Respuesta de Modrinth no válida.",
+        "Invalid Modrinth response."
+    ))?;
     projects.extend(known.into_values().map(|version| version.project_id));
     Ok(projects)
 }
@@ -714,8 +784,21 @@ async fn optimize(state: &AppState, instance: &Instance, dry_run: bool) -> anyho
     Ok(report)
 }
 
+/// No build of a project (or of one of its dependencies) fits the instance. A type, not a text match,
+/// because the message is translated.
+#[derive(Debug)]
+struct NoCompatibleVersion(String);
+
+impl std::fmt::Display for NoCompatibleVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NoCompatibleVersion {}
+
 fn report_is_incompatible(error: &anyhow::Error) -> bool {
-    error.to_string().contains("no tiene versión compatible")
+    error.chain().any(|cause| cause.is::<NoCompatibleVersion>())
 }
 
 #[cfg(test)]

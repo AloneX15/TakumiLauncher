@@ -1,6 +1,6 @@
-# Mejoras visuales, animaciones y sonidos
+# Interfaz adaptable, temas, animaciones y sonidos
 
-Esta actualización mejora la presentación del launcher conservando su identidad oscura, el logotipo y los colores originales. Los cambios se concentran en el frontend Svelte de `apps/launcher/src`.
+La interfaz conserva el logotipo, el acento carmesí, las tarjetas y los detalles de Minecraft del diseño original. Incluye temas claro, oscuro y de sistema, y distribuciones adaptables en el frontend Svelte de `apps/launcher/src`.
 
 ## Diseño visual
 
@@ -11,9 +11,9 @@ Esta actualización mejora la presentación del launcher conservando su identida
 - Pantalla de inicio de sesión con acento superior carmesí, mayor profundidad y control de sonido.
 - Modales con fondo desenfocado y entrada animada.
 - Tipografía, espaciado y estados de foco más definidos.
-- Ajustes de distribución para la ventana mínima del launcher, de 920 × 600, y su tamaño inicial, de 1120 × 720.
+- Distribuciones para ventanas estrechas, tabletas y escritorio. La ventana nativa permite reducirse hasta 360 × 480; su tamaño inicial sigue siendo 1120 × 720.
 
-Se mantienen las variables originales de color en `app.css`, entre ellas:
+El tema oscuro mantiene las variables originales de color en `app.css`, entre ellas:
 
 | Variable | Valor | Uso |
 | --- | --- | --- |
@@ -23,6 +23,26 @@ Se mantienen las variables originales de color en `app.css`, entre ellas:
 | `--accent` | `#dc143c` | Acento carmesí |
 | `--accent-hover` | `#f02a52` | Interacción con el acento |
 | `--text` | `#ededf2` | Texto principal |
+
+## Temas y distribución adaptable
+
+**Claro**, **Oscuro** y **Sistema** están disponibles en la pantalla de acceso, la barra lateral y **Ajustes → Apariencia**. En ventanas de hasta 760 px, el selector de la barra lateral aparece en **Más opciones**. El control indica la selección mediante `aria-pressed` y permite usar Tab y las teclas de activación habituales.
+
+El valor inicial es **Sistema**. Se resuelve con `prefers-color-scheme` antes de construir la aplicación y se actualiza cuando cambia el tema del dispositivo. Los modos explícitos permanecen estables ante esos cambios. La preferencia `theme` se guarda en `takumi-experience`, junto con sonido, volumen y movimiento; no requiere **Guardar cambios**. Se conservan las preferencias anteriores y los valores inválidos vuelven a Sistema. Si el almacenamiento está bloqueado, la selección funciona durante la sesión.
+
+La paleta clara utiliza fondos suaves, superficies blancas y colores específicos para texto secundario, acentos, avisos, errores, éxito y consola. `color-scheme` adapta también los controles nativos. No se invierten imágenes ni se alteran las skins.
+
+- Hasta 760 px, la navegación pasa a una cabecera con las cinco secciones visibles. **Más opciones** despliega apariencia, conexión, sonido y cuenta; el panel permite desplazamiento si falta altura.
+- Las acciones, pestañas de contenido, filas de cuentas, formularios y tarjetas se reorganizan según el espacio disponible. Las consultas de contenedor adaptan las vistas al ancho real que deja la navegación.
+- Los modales se montan sobre el `body` para cubrir la ventana incluso dentro de vistas animadas o contenedores CSS. Su contenido tiene desplazamiento interno y mantiene accesibles la cabecera y las acciones. El foco permanece dentro al navegar con Tab y vuelve al control de apertura al cerrar.
+- La vista previa de skins se ajusta al ancho disponible y detiene su animación y rotación al reducir el movimiento, tanto desde Ajustes como desde el sistema.
+- Los controles táctiles tienen una altura mínima de 44 px en ventanas pequeñas. Se incluyen un enlace para saltar al contenido y límites adaptables para notificaciones.
+
+Las pruebas de preferencias se ejecutan con:
+
+```bash
+pnpm --filter takumi-launcher-ui exec vitest run src/lib/experience.test.js
+```
 
 ## Movimiento
 
@@ -60,19 +80,18 @@ Estas preferencias se guardan automáticamente en `localStorage` con la clave `t
 
 ## Estado de conexión con la web
 
-La barra lateral y la pantalla de acceso incluyen un botón de estado. Al pulsarlo se repite la comprobación; mientras hay una petición en curso, el botón permanece deshabilitado para evitar solicitudes duplicadas.
+El estado se muestra con logos (`components/StatusLogos.svelte`), encima de la cuenta en la barra lateral:
 
-| Estado | Significado |
-| --- | --- |
-| Comprobando web… | Solicitud en curso |
-| Web conectada | La API respondió correctamente; muestra el tiempo total de respuesta en milisegundos |
-| Web sin conexión | No se pudo completar la conexión con la web configurada |
-| Error en la web | Respuesta HTTP de error, contenido incompatible con la API o fallo al ejecutar la comprobación |
-| Web sin comprobar | Todavía no se ha verificado; en un navegador sin Tauri se indica que hace falta la aplicación de escritorio |
+| Logo | En color | En gris |
+| --- | --- | --- |
+| Zorro de Takumi | Conectado a Takumi (el tooltip da la latencia) | Sin conexión con Takumi (el tooltip da el motivo) |
+| Microsoft | Hay una cuenta de Microsoft conectada | Sin cuenta de Microsoft, o «Próximamente» si la build no trae ID de cliente |
 
-El tooltip muestra el detalle, la URL configurada y la hora de la última comprobación. El botón utiliza el verde y el rojo de estado ya presentes en la paleta, además de texto para identificar el resultado.
+Pulsar el zorro repite la comprobación (deshabilitado mientras hay una en curso). En la pantalla de acceso el logo grande de Takumi hace lo mismo y, sin conexión, el subtítulo dice «Sin conexión con el servidor». Hasta la primera respuesta se muestra en color para no parpadear en gris al arrancar.
 
-La comprobación se realiza al mostrar el componente, cada 60 segundos mientras la interfaz está visible y al recuperar el foco, volver a una pestaña visible o recibir eventos de cambio de conectividad. Los temporizadores y listeners se eliminan al desmontarlo.
+El estado vive en el store `webStatus` (`lib/stores.js`). Se comprueba al arrancar, al recibir eventos `online`/`offline`, al pulsar el logo y tras un inicio de sesión fallido; además, la actualización de instancias privadas que ya se hace cada 30 s (con la ventana visible y sesión iniciada) sirve de latido: si responde, marca conectado; si falla, lanza una comprobación. No hay temporizador propio.
+
+Las cuentas se etiquetan «Cuenta de Takumi» y «Cuenta de Microsoft». El inicio de sesión con Microsoft aparece como «Próximamente» mientras la build no traiga `TAKUMI_MS_CLIENT_ID`; el jugador nunca configura IDs de cliente.
 
 El comando de Tauri `check_web_connection`, registrado en `src-tauri/src/main.rs` e implementado en `src-tauri/src/web_connection.rs`, consulta `GET /api/news?limit=1` con un timeout de 5 segundos y `Cache-Control: no-cache`. Utiliza la misma URL base que el resto de la integración (`session::web_url()`), verifica un estado HTTP correcto y deserializa la respuesta de noticias. Una página HTML de mantenimiento con HTTP 200 no se considera conectada. La consulta es pública, no envía credenciales y no modifica la sesión. El resultado verifica la disponibilidad de la API, no la validez de una sesión almacenada.
 
@@ -93,7 +112,7 @@ Rutas relativas a `apps/launcher/src`:
 | `views/Settings.svelte` | Controles de sonido, volumen y movimiento |
 | `components/NewInstanceModal.svelte`, `components/InstanceSettingsModal.svelte` | Cancelación sin duplicar el clic genérico y el sonido de cierre |
 | `views/Console.svelte`, `views/Content.svelte` | Sonido de cierre en los botones Volver |
-| `components/ConnectionStatus.svelte` | Botón de conexión compartido, comprobación manual y actualización periódica |
+| `components/StatusLogos.svelte` | Logos de Takumi y Microsoft como indicadores de conexión |
 
 Esta actualización no añade dependencias de producción ni cambia el formato de las instancias. El indicador de conexión añade el comando de Tauri descrito arriba.
 
@@ -110,6 +129,15 @@ Esta actualización no añade dependencias de producción ni cambia el formato d
 
 El script de comprobación fue temporal y no forma parte de la suite del repositorio. Estas pruebas no utilizaron cuentas ni instancias reales. Queda pendiente escuchar y comprobar el sonido dentro de la aplicación de escritorio con WebView2; la generación de audio comprobada en el navegador no sustituye esa prueba.
 
+### Validación de temas y distribución adaptable
+
+- Compilación de producción y siete pruebas Vitest de preferencias superadas: resolución inicial, restauración de preferencias, cambios del sistema, persistencia, limpieza de listeners, datos inválidos y almacenamiento bloqueado.
+- 138 comprobaciones de distribución con Playwright en Microsoft Edge, API de Tauri simulada y datos ficticios. Cubren acceso, las cinco secciones, contenido instalado y búsqueda, consola, creación de instancias con Fabric, ajustes de instancia, instalación de modpacks y opciones móviles. Se probaron anchos de 320 a 1920 px y alturas de 360 a 1080 px, sin desbordamientos horizontales en las comprobaciones ni errores de ejecución.
+- Cambio entre los tres temas, persistencia real al recargar, seguimiento del tema del sistema y estabilidad del modo explícito. Comprobación del ciclo de Tab dentro de un modal, restauración del foco y cobertura completa de la ventana.
+- Inspección visual de capturas de escritorio claro, ventana estrecha oscura y opciones móviles. El script de navegador fue temporal; las pruebas de preferencias quedan en `src/lib/experience.test.js`.
+
+Estas comprobaciones no sustituyen la revisión de la ventana nativa, su barra de título ni las operaciones reales de cuentas, descargas o skins en WebView2.
+
 ### Comprobación manual en escritorio
 
 1. Desde `apps/launcher`, ejecutar `cargo tauri dev` con los requisitos de desarrollo instalados.
@@ -117,5 +145,5 @@ El script de comprobación fue temporal y no forma parte de la suite del reposit
 3. Silenciar desde la barra lateral y confirmar que las acciones siguen funcionando sin sonido.
 4. Cambiar el volumen en Ajustes, reiniciar el launcher y comprobar que se conserva.
 5. Activar **Reducir animaciones** y comprobar vistas, modales, tarjetas e indicadores de carga. Repetir con la preferencia equivalente del sistema.
-6. Revisar las vistas a 1120 × 720 y 920 × 600 y verificar que las acciones siguen siendo accesibles mediante desplazamiento y teclado.
-7. Con la web configurada en ejecución, comprobar **Web conectada** y la latencia. Detener la web, pulsar el botón y comprobar **Web sin conexión**; volver a arrancarla y repetir para verificar la recuperación. Una respuesta HTTP de error o un documento HTML deben mostrar **Error en la web**.
+6. Revisar las vistas a 1120 × 720, 920 × 600 y 360 × 480 y verificar que las acciones siguen siendo accesibles mediante desplazamiento y teclado. En la ventana estrecha, abrir **Más opciones** y comprobar cuenta, sonido y apariencia. Probar los tres temas y cambiar la apariencia del sistema con **Sistema** seleccionado.
+7. Con la web en ejecución, el zorro de la barra lateral sale en color y su tooltip da la latencia. Detener la web y pulsar el zorro: pasa a gris con el motivo en el tooltip; volver a arrancarla y pulsar de nuevo para verificar la recuperación. Sin web real, un servidor que solo responda `{"posts":[]}` en `/api/news` (y 503 en lo demás, para no tocar la sesión) con `TAKUMI_WEB_URL` apuntando a él sirve para la prueba.

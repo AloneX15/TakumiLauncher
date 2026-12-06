@@ -62,7 +62,10 @@ impl PackIndex {
         self.dependencies
             .get("minecraft")
             .map(String::as_str)
-            .context("El modpack no indica la versión de Minecraft.")
+            .context(types::t!(
+                "El modpack no indica la versión de Minecraft.",
+                "The modpack doesn't state the Minecraft version."
+            ))
     }
 
     /// The pack's loader and the version it asks for.
@@ -90,14 +93,20 @@ fn is_allowed_download(url: &str) -> bool {
 }
 
 fn read_index(pack: &Path) -> anyhow::Result<PackIndex> {
-    let mut archive =
-        zip::ZipArchive::new(std::fs::File::open(pack)?).context("El archivo no es un modpack válido.")?;
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(pack)?).context(types::t!(
+        "El archivo no es un modpack válido.",
+        "The file isn't a valid modpack."
+    ))?;
     let mut text = String::new();
     archive
         .by_name("modrinth.index.json")
-        .context("No es un modpack de Modrinth (falta modrinth.index.json).")?
+        .context(types::t!(
+            "No es un modpack de Modrinth (falta modrinth.index.json).",
+            "It isn't a Modrinth modpack (modrinth.index.json is missing)."
+        ))?
         .read_to_string(&mut text)?;
-    let index: PackIndex = serde_json::from_str(&text).context("Índice del modpack no válido.")?;
+    let index: PackIndex =
+        serde_json::from_str(&text).context(types::t!("Índice del modpack no válido.", "Invalid modpack index."))?;
     if index.format_version != 1 || index.game != "minecraft" {
         bail!("Formato de modpack no compatible.");
     }
@@ -123,7 +132,11 @@ fn extract_overrides(pack: &Path, game_dir: &Path) -> anyhow::Result<()> {
         let mut output = std::fs::File::create(&destination)?;
         let copied = std::io::copy(&mut entry.by_ref().take(MAX_OVERRIDE_BYTES + 1), &mut output)?;
         if copied > MAX_OVERRIDE_BYTES {
-            bail!("El modpack contiene un archivo demasiado grande: {relative}");
+            bail!(types::t!(
+                "El modpack contiene un archivo demasiado grande: {f}",
+                "The modpack contains a file that is too large: {f}",
+                f = relative
+            ));
         }
     }
     Ok(())
@@ -148,9 +161,12 @@ async fn resolve_loader_version(
         None => install::default_loader_version(&available),
     };
     let chosen = chosen.with_context(|| {
-        format!(
-            "{loader} {} no está disponible para Minecraft {minecraft}.",
-            wanted.unwrap_or_default()
+        types::t!(
+            "{loader} {v} no está disponible para Minecraft {minecraft}.",
+            "{loader} {v} is not available for Minecraft {minecraft}.",
+            loader = loader,
+            v = wanted.unwrap_or_default(),
+            minecraft = minecraft
         )
     })?;
     Ok(Some(chosen.version.clone()))
@@ -177,13 +193,23 @@ pub async fn import(
             continue;
         }
         if !is_safe_relative_path(&file.path) {
-            bail!("El modpack contiene una ruta no válida: {}", file.path);
+            bail!(types::t!(
+                "El modpack contiene una ruta no válida: {p}",
+                "The modpack contains an invalid path: {p}",
+                p = file.path
+            ));
         }
         let url = file
             .downloads
             .iter()
             .find(|url| is_allowed_download(url))
-            .with_context(|| format!("El modpack descarga {} desde un sitio no permitido.", file.path))?;
+            .with_context(|| {
+                types::t!(
+                    "El modpack descarga {p} desde un sitio no permitido.",
+                    "The modpack downloads {p} from a site that isn't allowed.",
+                    p = file.path
+                )
+            })?;
         planned.push((file, url));
     }
 
@@ -228,15 +254,19 @@ pub async fn install_from_modrinth(
     on_progress: &(dyn Fn(DownloadProgress) + Send + Sync),
 ) -> anyhow::Result<Instance> {
     let versions = content::project_versions(state.http(), project, &[], None).await?;
-    let version = versions
-        .first()
-        .context("Este modpack no tiene versiones publicadas.")?;
+    let version = versions.first().context(types::t!(
+        "Este modpack no tiene versiones publicadas.",
+        "This modpack has no published versions."
+    ))?;
     let file = version
         .files
         .iter()
         .find(|f| f.primary && f.filename.ends_with(".mrpack"))
         .or(version.files.iter().find(|f| f.filename.ends_with(".mrpack")))
-        .context("Este modpack no ofrece un archivo .mrpack.")?;
+        .context(types::t!(
+            "Este modpack no ofrece un archivo .mrpack.",
+            "This modpack doesn't offer an .mrpack file."
+        ))?;
     if !is_safe_file_name(&file.filename) || !is_allowed_download(&file.url) {
         bail!("Descarga de modpack rechazada: {}", file.url);
     }

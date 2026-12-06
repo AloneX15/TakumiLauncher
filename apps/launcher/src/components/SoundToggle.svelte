@@ -1,18 +1,19 @@
 <script>
   import { experience } from '../lib/experience.js';
   import Icon from './Icon.svelte';
+  import { t } from '../lib/i18n.js';
 </script>
 
 <button
   class="ghost sound-toggle"
   data-sound="off"
-  aria-label="Sonidos de la interfaz"
+  aria-label={$t('sound.label')}
   aria-pressed={$experience.sound}
-  title={$experience.sound ? 'Silenciar sonidos' : 'Activar sonidos'}
+  title={$experience.sound ? $t('sound.mute') : $t('sound.unmute')}
   on:click={() => experience.update((value) => ({ ...value, sound: !value.sound }))}
 >
   <Icon name={$experience.sound ? 'sound' : 'muted'} size={16} />
-  <span>Sonido {$experience.sound ? 'activado' : 'desactivado'}</span>
+  <span>{$experience.sound ? $t('sound.on') : $t('sound.off')}</span>
   <span class="indicator" class:enabled={$experience.sound}></span>
 </button>
 

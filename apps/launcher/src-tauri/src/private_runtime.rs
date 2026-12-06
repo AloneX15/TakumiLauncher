@@ -89,8 +89,13 @@ pub async fn fetch_vault_key(state: &AppState, id: Uuid, token: &str) -> anyhow:
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    let body: VaultKeyResponse = response.json().await.context("Respuesta del servidor no válida.")?;
-    let raw = BASE64.decode(body.key.trim()).context("Clave del almacén no válida.")?;
+    let body: VaultKeyResponse = response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))?;
+    let raw = BASE64
+        .decode(body.key.trim())
+        .context(types::t!("Clave del almacén no válida.", "Invalid vault key."))?;
     Ok(Arc::new(VaultKey::new(&raw, &body.id)?))
 }
 
@@ -120,7 +125,10 @@ pub async fn request_ticket(
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    let body: TicketResponse = response.json().await.context("Respuesta del servidor no válida.")?;
+    let body: TicketResponse = response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))?;
     Ok(body.ticket)
 }
 
@@ -145,7 +153,10 @@ pub async fn fetch_status(state: &AppState, id: Uuid, token: &str, since: u32) -
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    response.json().await.context("Respuesta del servidor no válida.")
+    response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))
 }
 
 // ---------------------------------------------------------------- vault
@@ -168,7 +179,7 @@ pub fn seal_incoming(instance_dir: &Path, key: &VaultKey) -> anyhow::Result<usiz
             .unwrap_or_default();
         if name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()) {
             vault::seal_file(key, &name, &path, &object_path(instance_dir, &name))
-                .with_context(|| format!("No se pudo cifrar {name}"))?;
+                .with_context(|| types::t!("No se pudo cifrar {name}", "Couldn't encrypt {name}", name = name))?;
             sealed += 1;
         }
         // Partial downloads and leftovers are dropped; they are fetched again if still needed.
@@ -309,9 +320,11 @@ pub fn decrypt_into(
             // Missing object (deleted by hand): downloaded again.
             Err(VaultError::Io(_)) if !object.is_file() => corrupt.push(file.sha256.clone()),
             Err(error) => {
-                return Err(MaterializeError::Other(
-                    anyhow::Error::from(error).context(format!("No se pudo preparar {}", file.path)),
-                ))
+                return Err(MaterializeError::Other(anyhow::Error::from(error).context(types::t!(
+                    "No se pudo preparar {p}",
+                    "Couldn't prepare {p}",
+                    p = file.path
+                ))))
             }
         }
     }
@@ -513,7 +526,10 @@ pub fn restart_request_age(game_dir: &Path) -> Option<u64> {
 pub fn ensure_safe_signal_dir(game_dir: &Path) -> anyhow::Result<()> {
     let dir = game_dir.join(SIGNAL_DIR);
     if dir.is_symlink() {
-        bail!("La carpeta de señales de la instancia no es válida.");
+        bail!(types::t!(
+            "La carpeta de señales de la instancia no es válida.",
+            "The instance signal folder isn't valid."
+        ));
     }
     std::fs::create_dir_all(dir)?;
     Ok(())

@@ -14,20 +14,21 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
 
+pub mod mirrors;
 pub use reqwest;
 
 #[derive(Error, Debug)]
 pub enum DownloadError {
-    #[error("Descarga fallida: {0}")]
+    #[error("{}", types::t!("Descarga fallida: {e}", "Download failed: {e}", e = .0))]
     DownloadFailed(String),
 
-    #[error("La verificación de integridad falló para {0}")]
+    #[error("{}", types::t!("La verificación de integridad falló para {f}", "Integrity check failed for {f}", f = .0))]
     HashVerificationFailed(String),
 
-    #[error("Error de E/S: {0}")]
+    #[error("{}", types::t!("Error de E/S: {e}", "I/O error: {e}", e = .0))]
     IoError(#[from] std::io::Error),
 
-    #[error("Error de red: {0}")]
+    #[error("{}", types::t!("Error de red: {e}", "Network error: {e}", e = .0))]
     NetworkError(String),
 }
 
@@ -347,7 +348,33 @@ impl Downloader {
         self.download_tracked(job, &tracker).await
     }
 
+    /// Downloads from the job's URL and, when that server has an official mirror and cannot be reached, from the
+    /// mirror (see [`mirrors`]). The first URL gets a single attempt when there is a mirror to fall back to.
     async fn download_tracked(&self, job: &DownloadJob, tracker: &Tracker<'_>) -> DownloadResult<()> {
+        let urls = mirrors::candidates(&job.url);
+        let last = urls.len() - 1;
+        let mut result = Err(DownloadError::DownloadFailed(job.url.clone()));
+        for (i, url) in urls.iter().enumerate() {
+            let attempt = DownloadJob {
+                url: url.clone(),
+                ..job.clone()
+            };
+            let retries = if i == last { self.config.retry_attempts } else { 0 };
+            result = self.download_attempts(&attempt, tracker, retries).await;
+            match &result {
+                Ok(()) => {
+                    mirrors::reachable(url);
+                    return Ok(());
+                }
+                // Could not connect: try the mirror; with nothing left to try, report it.
+                Err(DownloadError::NetworkError(_)) => mirrors::unreachable(url),
+                Err(_) => return result,
+            }
+        }
+        result
+    }
+
+    async fn download_attempts(&self, job: &DownloadJob, tracker: &Tracker<'_>, retries: u32) -> DownloadResult<()> {
         let mut attempt = 0;
         loop {
             let mut counted = 0u64;
@@ -360,7 +387,7 @@ impl Downloader {
                 Err(err) => {
                     tracker.bytes_done.fetch_sub(counted, Ordering::Relaxed);
                     let _ = tokio::fs::remove_file(part_path(&job.destination)).await;
-                    if attempt >= self.config.retry_attempts {
+                    if attempt >= retries {
                         return Err(err);
                     }
                     tracing::warn!("reintentando {} ({err})", job.url);
@@ -487,6 +514,24 @@ mod tests {
             .size(Some(3))
             .verify_existing(true);
         assert!(intact.already_present());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Needs internet: `cargo test -p download-manager -- --ignored`. On a network that cannot reach
+    /// maven.fabricmc.net it only passes thanks to the mirror.
+    #[tokio::test]
+    #[ignore = "usa la red"]
+    async fn fabric_maven_downloads_even_if_the_usual_server_is_unreachable() {
+        let dir = std::env::temp_dir().join(format!("takumi-dl-mirror-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let manager = Downloader::new(DownloadConfig::default()).unwrap();
+        let file = dir.join("fabric-loader.pom");
+        let job = DownloadJob::new(
+            "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.pom",
+            &file,
+        );
+        manager.download(&job).await.unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("fabric-loader"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

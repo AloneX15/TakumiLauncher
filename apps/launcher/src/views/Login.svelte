@@ -1,68 +1,158 @@
 <script>
   import { invoke, openExternal } from '../lib/api.js';
-  import { appInfo, attempt, session, toast } from '../lib/stores.js';
+  import { appInfo, attempt, checkWeb, session, webStatus } from '../lib/stores.js';
   import Logo from '../components/Logo.svelte';
   import SoundToggle from '../components/SoundToggle.svelte';
-  import ConnectionStatus from '../components/ConnectionStatus.svelte';
+  import ThemeSelector from '../components/ThemeSelector.svelte';
+  import LanguageSelector from '../components/LanguageSelector.svelte';
+  import { t } from '../lib/i18n.js';
 
   let user = '';
   let password = '';
+  let code = '';
   let signingIn = false;
+  /** 'password' first; 'code' when the account has two-step verification (2FA). */
+  let step = 'password';
+  /** Typing a single-use recovery code instead of the code from the authenticator app. */
+  let recovery = false;
+  let wrongCode = false;
 
-  $: canSubmit = user.trim().length > 0 && password.length > 0 && !signingIn;
+  $: canSubmit =
+    !signingIn && (step === 'password' ? user.trim().length > 0 && password.length > 0 : code.trim().length > 0);
   $: webUrl = $appInfo?.web_url ?? 'http://localhost:5173';
+  // The Takumi logo turns grey while the server cannot be reached.
+  $: offline = !['connected', 'unknown'].includes($webStatus.status);
 
   async function login() {
     signingIn = true;
-    const result = await attempt(invoke('takumi_login', { user, password }));
+    const result = await attempt(
+      invoke('takumi_login', { user, password, code: step === 'code' ? code : null }),
+    );
     signingIn = false;
-    if (result) {
-      password = '';
-      session.set(result);
+    if (result?.status === 'signed_in') {
+      reset();
+      session.set(result.session);
+    } else if (result?.status === 'two_factor_required') {
+      // Right password: it stays in memory only until the code is accepted or the user goes back.
+      step = 'code';
+      wrongCode = result.wrong_code;
+      code = '';
+    } else if (!result) {
+      // A failed sign-in may mean the server is down: refresh the logo.
+      void checkWeb();
     }
   }
 
-  function loginWithMicrosoft() {
-    toast('El inicio de sesión con Microsoft estará disponible próximamente.');
+  /** Back to the password step, forgetting the password and the code. */
+  function reset() {
+    step = 'password';
+    password = '';
+    code = '';
+    recovery = false;
+    wrongCode = false;
   }
+
+  function toggleRecovery() {
+    recovery = !recovery;
+    code = '';
+    wrongCode = false;
+  }
+
+  /** Focus the code field as soon as the step appears. */
+  function focus(node) {
+    node.focus();
+  }
+
 </script>
 
 <div class="screen">
-  <div class="sound"><ConnectionStatus /><SoundToggle /></div>
+  <div class="utilities">
+    <ThemeSelector />
+    <div class="sound"><SoundToggle /><LanguageSelector /></div>
+  </div>
   <div class="card panel">
     <div class="brand">
-      <Logo size={44} />
+      <button
+        class="status"
+        title={offline
+          ? `${$t('status.takumiOff')}${$webStatus.message ? `\n${$webStatus.message}` : ''}\n${$t('status.clickToCheck')}`
+          : $t('status.takumiOn')}
+        aria-label={offline ? `${$t('status.takumiOff')}. ${$t('status.checkAgain')}` : $t('status.takumiOn')}
+        disabled={$webStatus.checking}
+        on:click={() => checkWeb()}
+      >
+        <Logo size={44} muted={offline} />
+      </button>
       <div>
         <div class="name">TAKUMI</div>
-        <div class="muted small">Launcher</div>
+        <div class="muted small">{offline ? $t('login.serverOffline') : 'Launcher'}</div>
       </div>
     </div>
 
-    <h1>Iniciar sesión</h1>
-    <p class="muted">Entra con tu cuenta de Takumi para usar el launcher.</p>
+    {#if step === 'password'}
+      <h1>{$t('login.title')}</h1>
+      <p class="muted">{$t('login.intro')}</p>
 
-    <form on:submit|preventDefault={login}>
-      <label class="field">
-        <span>Usuario o correo</span>
-        <input bind:value={user} autocomplete="username" spellcheck="false" maxlength="64" />
-      </label>
-      <label class="field">
-        <span>Contraseña</span>
-        <input type="password" bind:value={password} autocomplete="current-password" />
-      </label>
-      <button class="primary wide" disabled={!canSubmit}>
-        {signingIn ? 'Entrando…' : 'Iniciar sesión'}
+      <form on:submit|preventDefault={login}>
+        <label class="field">
+          <span>{$t('login.user')}</span>
+          <input bind:value={user} autocomplete="username" spellcheck="false" maxlength="64" />
+        </label>
+        <label class="field">
+          <span>{$t('login.password')}</span>
+          <input type="password" bind:value={password} autocomplete="current-password" />
+        </label>
+        <button class="primary wide" disabled={!canSubmit}>
+          {signingIn ? $t('login.signingIn') : $t('login.submit')}
+        </button>
+      </form>
+
+      <div class="divider muted small"><span>{$t('login.or')}</span></div>
+
+      <button class="wide" disabled title={$t('common.comingSoon')}>
+        {$t('login.microsoft')} · {$t('common.comingSoon')}
       </button>
-    </form>
 
-    <div class="divider muted small"><span>o</span></div>
+      <p class="register muted">
+        {$t('login.noAccount')}
+        <button class="link" on:click={() => openExternal(`${webUrl}/registro`)}>
+          {$t('login.register')}
+        </button>
+      </p>
+    {:else}
+      <h1>{$t('login.twoFactorTitle')}</h1>
+      <p class="muted">{recovery ? $t('login.recoveryIntro') : $t('login.twoFactorIntro')}</p>
 
-    <button class="wide" on:click={loginWithMicrosoft}>Iniciar sesión con Microsoft</button>
+      <form on:submit|preventDefault={login}>
+        {#if wrongCode}<p class="error small" role="alert">{$t('login.wrongCode')}</p>{/if}
+        <label class="field">
+          <span>{recovery ? $t('login.recoveryCode') : $t('login.code')}</span>
+          {#if recovery}
+            <input bind:value={code} use:focus autocomplete="off" spellcheck="false" maxlength="20" placeholder="xxxxx-xxxxx" />
+          {:else}
+            <input
+              bind:value={code}
+              use:focus
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="7"
+              placeholder="123456"
+            />
+          {/if}
+        </label>
+        <button class="primary wide" disabled={!canSubmit}>
+          {signingIn ? $t('login.verifying') : $t('login.verify')}
+        </button>
+      </form>
 
-    <p class="register muted">
-      ¿No tienes cuenta?
-      <button class="link" on:click={() => openExternal(`${webUrl}/registro`)}>Regístrate</button>
-    </p>
+      <div class="code-actions small">
+        <button class="link" on:click={toggleRecovery}>
+          {recovery ? $t('login.useApp') : $t('login.useRecovery')}
+        </button>
+        <button class="link" on:click={reset}>{$t('common.back')}</button>
+      </div>
+      <p class="lost muted small">{$t('login.lostAccess')}</p>
+    {/if}
   </div>
 
   {#if $appInfo}
@@ -78,9 +168,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: 14px;
-    padding: 24px;
+    padding: 24px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
     background: radial-gradient(circle at 50% 0%, var(--accent-soft), transparent 60%), var(--bg);
   }
 
@@ -93,12 +182,21 @@
       0 24px 80px rgba(0, 0, 0, 0.35),
       0 0 70px var(--accent-soft);
     animation: panel-enter 500ms var(--ease-out);
+    margin-block: auto;
+    flex-shrink: 0;
+  }
+  .utilities {
+    width: 100%;
+    max-width: 410px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    margin-bottom: 10px;
+    flex-shrink: 0;
   }
   .sound {
-    width: 184px;
-    position: absolute;
-    top: 20px;
-    right: 24px;
+    display: grid;
+    gap: 4px;
   }
   @keyframes panel-enter {
     from {
@@ -121,6 +219,15 @@
   .name {
     font-weight: 750;
     letter-spacing: 0.14em;
+  }
+
+  .status,
+  .status:hover:not(:disabled),
+  .status:disabled {
+    padding: 0;
+    background: none;
+    border: none;
+    opacity: 1;
   }
 
   h1 + p {
@@ -163,5 +270,39 @@
   .link:hover:not(:disabled) {
     background: none;
     text-decoration: underline;
+  }
+
+  .error {
+    color: var(--danger);
+    margin: 0 0 12px;
+  }
+
+  /* One per line: the Spanish recovery link is too long to share a line with "Volver". */
+  .code-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 16px;
+  }
+
+  /* Text links, not the 36px-tall buttons of app.css. */
+  .code-actions .link {
+    min-height: 0;
+  }
+
+  .lost {
+    margin: 14px 0 0;
+  }
+  @media (max-width: 480px) {
+    .panel {
+      padding: 24px;
+    }
+    .utilities {
+      gap: 8px;
+    }
+    .brand {
+      margin-bottom: 18px;
+    }
   }
 </style>

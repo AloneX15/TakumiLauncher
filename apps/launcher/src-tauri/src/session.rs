@@ -22,9 +22,19 @@ const VAULT_KEY: &str = "takumi-session";
 const LOCAL_WEB_URL: &str = "http://localhost:5173";
 const BUILD_WEB_URL: Option<&str> = option_env!("TAKUMI_WEB_URL");
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(15);
-const UNREACHABLE: &str = "No se pudo conectar con el servidor de Takumi. Comprueba tu conexión a internet.";
-const UNREACHABLE_LOCAL: &str =
-    "No se pudo conectar con la web de Takumi en local. Arráncala con «pnpm dev» en la carpeta takumi-webpage.";
+fn unreachable_remote() -> &'static str {
+    types::t!(
+        "No se pudo conectar con el servidor de Takumi. Comprueba tu conexión a internet.",
+        "Couldn't connect to the Takumi server. Check your internet connection."
+    )
+}
+
+fn unreachable_local() -> &'static str {
+    types::t!(
+        "No se pudo conectar con la web de Takumi en local. Arráncala con «pnpm dev» en la carpeta takumi-webpage.",
+        "Couldn't connect to the local Takumi website. Start it with “pnpm dev” in the takumi-webpage folder."
+    )
+}
 
 /// Base URL of the website/API: `TAKUMI_WEB_URL` at run time, then at build
 /// time, then the local dev server.
@@ -56,9 +66,9 @@ fn is_secure_web_url(url: &str) -> bool {
 pub(crate) fn unreachable() -> &'static str {
     let url = web_url();
     if url.contains("://localhost") || url.contains("://127.0.0.1") {
-        UNREACHABLE_LOCAL
+        unreachable_local()
     } else {
-        UNREACHABLE
+        unreachable_remote()
     }
 }
 
@@ -131,12 +141,39 @@ struct ApiError {
     error: String,
 }
 
+/// 401 body of `POST /api/launcher/login` when the account has two-factor authentication.
+#[derive(Deserialize)]
+struct LoginRejection {
+    error: String,
+    #[serde(default)]
+    two_factor_required: bool,
+}
+
+/// What a sign-in attempt gives the UI.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum LoginOutcome {
+    SignedIn {
+        session: TakumiSession,
+    },
+    /// Right password, but the account has two-factor authentication: ask for the code from the
+    /// authenticator app (or a recovery code) and sign in again with it. `wrong_code` when the one
+    /// sent was not accepted (wrong, expired or already used).
+    TwoFactorRequired {
+        wrong_code: bool,
+    },
+}
+
 /// Turn a non-success response into the server's `{ "error": "…" }` message.
 pub(crate) async fn api_error(response: reqwest::Response) -> anyhow::Error {
     let status = response.status();
     match response.json::<ApiError>().await {
         Ok(body) => anyhow!(body.error),
-        Err(_) => anyhow!("El servidor de Takumi respondió con un error ({status})."),
+        Err(_) => anyhow!(types::t!(
+            "El servidor de Takumi respondió con un error ({status}).",
+            "The Takumi server answered with an error ({status}).",
+            status = status
+        )),
     }
 }
 
@@ -148,27 +185,53 @@ fn device_label() -> String {
     )
 }
 
-async fn login(state: &AppState, user: &str, password: &str) -> anyhow::Result<TakumiSession> {
+/// Signs in with the password and, for accounts with two-factor authentication, the code
+/// (`POST /api/launcher/login` with `code`, see takumi-webpage docs/launcher-integration.md).
+async fn login(state: &AppState, user: &str, password: &str, code: Option<&str>) -> anyhow::Result<LoginOutcome> {
     let user = user.trim();
     if user.is_empty() || password.is_empty() {
-        return Err(anyhow!("Escribe tu usuario o correo y tu contraseña."));
+        return Err(anyhow!(types::t!(
+            "Escribe tu usuario o correo y tu contraseña.",
+            "Enter your username or email and your password."
+        )));
+    }
+    let code = code.map(str::trim).filter(|code| !code.is_empty());
+    let mut body = serde_json::json!({ "user": user, "password": password, "device": device_label() });
+    if let Some(code) = code {
+        body["code"] = code.into();
     }
     let response = state
         .http()
         .post(endpoint("/api/launcher/login"))
         .timeout(TIMEOUT)
-        .json(&serde_json::json!({ "user": user, "password": password, "device": device_label() }))
+        .json(&body)
         .send()
         .await
         .context(unreachable())?;
+    if response.status() == StatusCode::UNAUTHORIZED {
+        let rejection: LoginRejection = response.json().await.context(types::t!(
+            "Respuesta del servidor no válida.",
+            "Invalid server response."
+        ))?;
+        return if rejection.two_factor_required {
+            Ok(LoginOutcome::TwoFactorRequired {
+                wrong_code: code.is_some(),
+            })
+        } else {
+            Err(anyhow!(rejection.error))
+        };
+    }
     if !response.status().is_success() {
         return Err(api_error(response).await);
     }
-    let body: LoginResponse = response.json().await.context("Respuesta del servidor no válida.")?;
+    let body: LoginResponse = response.json().await.context(types::t!(
+        "Respuesta del servidor no válida.",
+        "Invalid server response."
+    ))?;
     state.vault.store(VAULT_KEY, &body.token)?;
     let session = TakumiSession::from(body.user);
     session.save(&state.root)?;
-    Ok(session)
+    Ok(LoginOutcome::SignedIn { session })
 }
 
 /// What a background check of the stored token found.
@@ -250,10 +313,12 @@ fn forget(state: &AppState) -> anyhow::Result<()> {
 
 /// The stored API token for calls that need the signed-in Takumi user.
 pub(crate) fn api_token(state: &AppState) -> anyhow::Result<String> {
-    state
-        .vault
-        .load(VAULT_KEY)?
-        .ok_or_else(|| anyhow!("Inicia sesión con tu cuenta Takumi para usar las instancias privadas."))
+    state.vault.load(VAULT_KEY)?.ok_or_else(|| {
+        anyhow!(types::t!(
+            "Inicia sesión con tu cuenta Takumi para usar las instancias privadas.",
+            "Sign in with your Takumi account to use private instances."
+        ))
+    })
 }
 
 /// Whether the configured website is a local development server.
@@ -287,8 +352,13 @@ pub fn get_session(app: AppHandle, state: AppStateRef<'_>) -> CmdResult<Option<T
 }
 
 #[tauri::command]
-pub async fn takumi_login(state: AppStateRef<'_>, user: String, password: String) -> CmdResult<TakumiSession> {
-    login(&state, &user, &password).await.map_err(fail)
+pub async fn takumi_login(
+    state: AppStateRef<'_>,
+    user: String,
+    password: String,
+    code: Option<String>,
+) -> CmdResult<LoginOutcome> {
+    login(&state, &user, &password, code.as_deref()).await.map_err(fail)
 }
 
 #[tauri::command]
@@ -328,7 +398,7 @@ pub async fn get_news(state: AppStateRef<'_>) -> CmdResult<Vec<NewsItem>> {
     let body: NewsResponse = response
         .json()
         .await
-        .map_err(|_| "Respuesta del servidor no válida.".to_string())?;
+        .map_err(|_| types::t!("Respuesta del servidor no válida.", "Invalid server response.").to_string())?;
     Ok(body.posts)
 }
 
@@ -447,13 +517,46 @@ mod tests {
 
     /// Answers every request on a local port with the given status and JSON body.
     async fn mock_server(status: &'static str, body: &'static str) -> String {
+        mock_server_recording(status, body).await.0
+    }
+
+    /// Like `mock_server`, and also keeps the raw requests it received.
+    async fn mock_server_recording(
+        status: &'static str,
+        body: &'static str,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = requests.clone();
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
-                let mut request = [0u8; 2048];
-                let _ = socket.read(&mut request).await;
+                // The whole request: headers, then as many body bytes as Content-Length says.
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 2048];
+                loop {
+                    let read = socket.read(&mut chunk).await.unwrap_or(0);
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&chunk[..read]);
+                    let text = String::from_utf8_lossy(&request).to_lowercase();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length:"))
+                            .and_then(|value| value.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                recorded
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&request).into_owned());
                 let response = format!(
                     "HTTP/1.1 {status}
 content-type: application/json
@@ -466,13 +569,13 @@ connection: close
                 let _ = socket.write_all(response.as_bytes()).await;
             }
         });
-        format!("http://{address}")
+        (format!("http://{address}"), requests)
     }
 
-    /// The background check keeps, updates or ends the cached session.
-    /// One test because it drives the process-wide `TAKUMI_WEB_URL`.
+    /// Sign-in (with and without two-factor authentication) and the background check that keeps,
+    /// updates or ends the cached session. One test because it drives the process-wide `TAKUMI_WEB_URL`.
     #[tokio::test(flavor = "multi_thread")]
-    async fn background_revalidation() {
+    async fn session_against_the_server() {
         let dir = std::env::temp_dir().join(format!("takumi-revalidate-test-{}", std::process::id()));
         let mut state = AppState::new(dir.clone()).unwrap();
         // Never the real credential entry.
@@ -537,6 +640,62 @@ connection: close
         ));
         assert!(cached_session(&state).unwrap().is_none());
         assert!(state.vault.load(VAULT_KEY).unwrap().is_none());
+
+        // Sign-in, account without 2FA: signed in, token stored, no `code` sent.
+        let _ = state.vault.delete(VAULT_KEY);
+        let signed_in = r#"{"token":"token-3","expires_at":"2027-01-01T00:00:00.000Z","user":{"id":"1","username":"steve","email":"steve@example.com","role":"user"}}"#;
+        let (url, requests) = mock_server_recording("200 OK", signed_in).await;
+        std::env::set_var("TAKUMI_WEB_URL", &url);
+        assert_eq!(
+            login(&state, "steve", "pass", None).await.unwrap(),
+            LoginOutcome::SignedIn {
+                session: cached.clone()
+            }
+        );
+        assert_eq!(state.vault.load(VAULT_KEY).unwrap().as_deref(), Some("token-3"));
+        assert!(!requests.lock().unwrap()[0].contains("\"code\""));
+
+        // An empty or blank code is not sent either.
+        login(&state, "steve", "pass", Some("  ")).await.unwrap();
+        assert!(!requests.lock().unwrap()[1].contains("\"code\""));
+
+        // The code goes in the body when there is one.
+        login(&state, "steve", "pass", Some(" 123 456 ")).await.unwrap();
+        assert!(requests.lock().unwrap()[2].contains(r#""code":"123 456""#));
+
+        // Account with 2FA: the launcher must ask for the code; nothing is stored.
+        let _ = state.vault.delete(VAULT_KEY);
+        let needs_code =
+            r#"{"error":"Esta cuenta tiene activada la verificación en dos pasos…","two_factor_required":true}"#;
+        std::env::set_var("TAKUMI_WEB_URL", mock_server("401 Unauthorized", needs_code).await);
+        assert_eq!(
+            login(&state, "steve", "pass", None).await.unwrap(),
+            LoginOutcome::TwoFactorRequired { wrong_code: false }
+        );
+        assert_eq!(
+            login(&state, "steve", "pass", Some("000000")).await.unwrap(),
+            LoginOutcome::TwoFactorRequired { wrong_code: true }
+        );
+        assert!(state.vault.load(VAULT_KEY).unwrap().is_none());
+
+        // Any other 401 (wrong password) is an error with the server's message.
+        let wrong = r#"{"error":"Usuario o contraseña incorrectos."}"#;
+        std::env::set_var("TAKUMI_WEB_URL", mock_server("401 Unauthorized", wrong).await);
+        let error = login(&state, "steve", "pass", None).await.unwrap_err();
+        assert_eq!(error.to_string(), "Usuario o contraseña incorrectos.");
+
+        // What the UI receives.
+        assert_eq!(
+            serde_json::to_value(LoginOutcome::TwoFactorRequired { wrong_code: true }).unwrap(),
+            serde_json::json!({ "status": "two_factor_required", "wrong_code": true })
+        );
+        assert_eq!(
+            serde_json::to_value(LoginOutcome::SignedIn {
+                session: cached.clone()
+            })
+            .unwrap()["status"],
+            "signed_in"
+        );
 
         std::env::remove_var("TAKUMI_WEB_URL");
         std::fs::remove_dir_all(&dir).unwrap();

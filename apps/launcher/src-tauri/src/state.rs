@@ -34,6 +34,8 @@ pub struct AppState {
     pub sessions: Mutex<HashMap<String, MinecraftSession>>,
     /// In-flight Microsoft sign-in, if any.
     pub login_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// Game console of every instance launched in this session.
+    pub logs: crate::game_logs::GameLogs,
 }
 
 impl AppState {
@@ -47,6 +49,7 @@ impl AppState {
             running: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             login_task: Mutex::new(None),
+            logs: Default::default(),
             root,
         })
     }
@@ -90,7 +93,10 @@ impl AppState {
             Err(error) => {
                 // Not memoised, so the next call retries the network.
                 let text = std::fs::read_to_string(&cache_file).map_err(|_| error)?;
-                return serde_json::from_str(&text).context("lista de versiones en caché corrupta");
+                return serde_json::from_str(&text).context(types::t!(
+                    "La lista de versiones guardada está dañada.",
+                    "The saved version list is damaged."
+                ));
             }
         };
         *cached = Some(manifest.clone());

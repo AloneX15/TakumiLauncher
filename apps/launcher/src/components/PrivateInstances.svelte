@@ -19,6 +19,7 @@
   } from '../lib/stores.js';
   import Modal from './Modal.svelte';
   import InstanceSettingsModal from './InstanceSettingsModal.svelte';
+  import { t } from '../lib/i18n.js';
 
   const dispatch = createEventDispatcher();
 
@@ -30,12 +31,32 @@
   $: remote = $privateInstances.list ?? [];
   $: remoteIds = new Set(remote.map((r) => r.id));
   // Downloaded before, but the user is no longer a member (or it was deleted).
-  $: orphans = $instances.filter((i) => i.managed && !remoteIds.has(i.id) && $privateInstances.list);
+  $: orphans = $instances.filter(
+    (i) => i.managed && !remoteIds.has(i.id) && $privateInstances.list,
+  );
   $: local = (id) => $instances.find((i) => i.id === id);
+
+  // Cover images the organizer uploaded on the website, by `id:sha` (a new image has a new key).
+  let covers = {};
+  const requested = new Set();
+  $: loadCovers(remote);
+  const coverKey = (item) => `${item.id}:${item.image}`;
+
+  function loadCovers(list) {
+    for (const item of list) {
+      if (!item.image) continue;
+      const key = coverKey(item);
+      if (requested.has(key)) continue;
+      requested.add(key);
+      invoke('private_instance_image', { id: item.id, sha: item.image })
+        .then((url) => (covers = { ...covers, [key]: url }))
+        .catch(() => requested.delete(key)); // try again on the next refresh
+    }
+  }
 
   function play(item) {
     if (!$accounts.active) {
-      toast('Añade una cuenta antes de jugar.', 'error');
+      toast($t('instances.addAccountFirst'), 'error');
       dispatch('accounts');
       return;
     }
@@ -46,7 +67,7 @@
     sending = true;
     try {
       await invoke('join_private_instance', { link });
-      toast('Te has unido a la instancia.', 'success');
+      toast($t('private.joined'), 'success');
       joining = false;
       link = '';
       await refreshInstances();
@@ -66,22 +87,22 @@
 <section class="private">
   <div class="row head">
     <div>
-      <div class="eyebrow">EVENTOS</div>
-      <h2>Instancias privadas</h2>
+      <div class="eyebrow">{$t('private.eyebrow')}</div>
+      <h2>{$t('private.title')}</h2>
     </div>
     <div class="spacer" />
     {#if $appInfo}
-      <button class="ghost" on:click={() => openExternal(`${$appInfo.web_url}/instancias`)}>Gestionar en la web</button>
+      <button class="ghost" on:click={() => openExternal(`${$appInfo.web_url}/instancias`)}>
+        {$t('private.manageWeb')}
+      </button>
     {/if}
-    <button on:click={() => (joining = true)}>Unirse con un enlace</button>
+    <button on:click={() => (joining = true)}>{$t('private.joinLink')}</button>
   </div>
 
   {#if $privateInstances.error && !$privateInstances.list}
-    <p class="muted small">No se han podido cargar: {$privateInstances.error}</p>
+    <p class="muted small">{$t('private.loadFailed', { error: $privateInstances.error })}</p>
   {:else if $privateInstances.list && remote.length === 0 && orphans.length === 0}
-    <p class="muted small">
-      No eres miembro de ninguna. Cuando el organizador de un evento te invite, pega aquí su enlace.
-    </p>
+    <p class="muted small">{$t('private.none')}</p>
   {/if}
 
   {#if remote.length || orphans.length}
@@ -90,18 +111,24 @@
         {@const state = $launches[item.id]}
         {@const progress = state && describeLaunch(state)}
         {@const installed = local(item.id)}
-        <article class="card item" class:active={state}>
+        {@const cover = item.image && covers[coverKey(item)]}
+        <article class="card item" class:active={state} class:with-cover={cover}>
+          {#if cover}
+            <img class="cover" src={cover} alt="" />
+          {/if}
           <div class="info">
             <div class="title" title={item.name}>{item.name}</div>
             <div class="row tags">
               <span class="badge">{item.minecraft}</span>
-              {#if item.loader !== 'vanilla'}<span class="badge accent">{loaderName(item.loader)}</span>{/if}
+              {#if item.loader !== 'vanilla'}<span class="badge accent">
+                  {loaderName(item.loader)}
+                </span>{/if}
               {#if item.version === 0}
-                <span class="badge">Sin publicar</span>
+                <span class="badge">{$t('private.unpublished')}</span>
               {:else if !item.installed_version}
-                <span class="badge">No descargada</span>
+                <span class="badge">{$t('private.notDownloaded')}</span>
               {:else if item.update_required}
-                <span class="badge warning">Actualización obligatoria</span>
+                <span class="badge warning">{$t('private.mandatory')}</span>
               {:else}
                 <span class="badge success">v{item.version}</span>
               {/if}
@@ -113,11 +140,12 @@
           {#if state && $privateUpdates[item.id]}
             {@const update = $privateUpdates[item.id]}
             <div class="notice" role="alert">
-              <strong>Actualización obligatoria (v{update.version})</strong>
+              <strong>{$t('private.mandatoryVersion', { version: update.version })}</strong>
               <span class="small">
-                Reinicia el juego para evitar errores.
-                {#if update.grace_minutes > 0}El servidor expulsará a quien siga con la versión anterior en {update.grace_minutes}
-                  min.{:else}El servidor ya no acepta la versión anterior.{/if}
+                {$t('private.restartToAvoid')}
+                {update.grace_minutes > 0
+                  ? $t('private.graceKick', { minutes: update.grace_minutes })
+                  : $t('private.noLongerAccepted')}
               </span>
               {#if update.notes}<span class="small muted">{update.notes}</span>{/if}
             </div>
@@ -126,11 +154,16 @@
           {#if state}
             <div class="status">
               <div class="small">{progress.label}</div>
-              <div class="bar" class:indeterminate={progress.fraction === null && state.stage !== 'running'}>
+              <div
+                class="bar"
+                class:indeterminate={progress.fraction === null && state.stage !== 'running'}
+              >
                 <div
                   class="fill"
                   class:running={state.stage === 'running'}
-                  style:width={state.stage === 'running' ? '100%' : `${(progress.fraction ?? 0) * 100}%`}
+                  style:width={state.stage === 'running'
+                    ? '100%'
+                    : `${(progress.fraction ?? 0) * 100}%`}
                 />
               </div>
             </div>
@@ -138,23 +171,29 @@
 
           <div class="row actions">
             {#if state && $privateUpdates[item.id]}
-              <button class="primary main" on:click={() => restartPrivate(item.id)}>Reiniciar y actualizar</button>
+              <button class="primary main" on:click={() => restartPrivate(item.id)}>
+                {$t('private.restartUpdate')}
+              </button>
             {:else if state}
               <button class="main" on:click={() => stop(item.id)}>
-                {state.stage === 'running' ? 'Detener' : 'Cancelar'}
+                {state.stage === 'running' ? $t('common.stop') : $t('common.cancel')}
               </button>
             {:else if item.version === 0}
-              <button class="main" disabled title="El organizador aún no la ha publicado">Jugar</button>
+              <button class="main" disabled title={$t('private.notPublishedYet')}>
+                {$t('common.play')}
+              </button>
             {:else if item.update_required}
               <button class="primary main" on:click={() => syncPrivate(item.id)}>
-                {item.installed_version ? 'Actualizar (obligatorio)' : 'Descargar'}
+                {item.installed_version ? $t('private.updateMandatory') : $t('private.download')}
               </button>
             {:else}
-              <button class="primary main" on:click={() => play(item)}>Jugar</button>
+              <button class="primary main" on:click={() => play(item)}>{$t('common.play')}</button>
             {/if}
-            <button on:click={() => dispatch('console', item.id)}>Consola</button>
+            <button on:click={() => dispatch('console', item.id)}>{$t('instances.console')}</button>
             {#if installed}
-              <button title="Ajustes" aria-label="Ajustes" on:click={() => (editing = installed)}>⚙</button>
+              <button title={$t('nav.settings')} aria-label={$t('nav.settings')} on:click={() => (editing = installed)}>
+                ⚙
+              </button>
             {/if}
           </div>
         </article>
@@ -164,10 +203,12 @@
         <article class="card item">
           <div class="info">
             <div class="title">{instance.name}</div>
-            <p class="muted small">Ya no tienes acceso a esta instancia: te han quitado de ella o se ha eliminado.</p>
+            <p class="muted small">{$t('private.noAccess')}</p>
           </div>
           <div class="row actions">
-            <button class="danger main" on:click={() => forget(instance)}>Borrar de este equipo</button>
+            <button class="danger main" on:click={() => forget(instance)}>
+              {$t('private.forget')}
+            </button>
           </div>
         </article>
       {/each}
@@ -176,17 +217,17 @@
 </section>
 
 {#if joining}
-  <Modal title="Unirse a una instancia privada" on:close={() => (joining = false)}>
-    <p class="muted small">Pega el enlace de invitación que te ha pasado el organizador.</p>
+  <Modal title={$t('private.joinTitle')} on:close={() => (joining = false)}>
+    <p class="muted small">{$t('private.joinHelp')}</p>
     <label class="field">
-      <span>Enlace</span>
+      <span>{$t('private.link')}</span>
       <input bind:value={link} placeholder="https://takumilabs.org/i/…" spellcheck="false" />
     </label>
     <svelte:fragment slot="footer">
       <div class="spacer" />
-      <button on:click={() => (joining = false)}>Cancelar</button>
+      <button on:click={() => (joining = false)}>{$t('common.cancel')}</button>
       <button class="primary" disabled={sending || !link.trim()} on:click={join}>
-        {sending ? 'Uniéndote…' : 'Unirme'}
+        {sending ? $t('private.joining') : $t('private.join')}
       </button>
     </svelte:fragment>
   </Modal>
@@ -212,6 +253,7 @@
   .head {
     margin-bottom: 12px;
     gap: 8px;
+    flex-wrap: wrap;
   }
   .eyebrow {
     color: var(--accent-hover);
@@ -236,6 +278,20 @@
   }
   .item.active {
     border-color: rgba(220, 20, 60, 0.55);
+  }
+  .item.with-cover {
+    overflow: hidden;
+    padding-top: 0;
+  }
+  /* The organizer's image, edge to edge above the title. */
+  .cover {
+    display: block;
+    width: calc(100% + 36px);
+    margin: 0 -18px -2px;
+    aspect-ratio: 16 / 9;
+    max-height: 190px;
+    object-fit: cover;
+    background: var(--surface-3);
   }
   .info {
     min-width: 0;
@@ -296,11 +352,17 @@
     margin-top: auto;
     padding-top: 12px;
     border-top: 1px solid var(--border);
+    flex-wrap: wrap;
   }
   .actions button {
     padding: 7px 11px;
   }
   .actions .main {
     flex: 1;
+  }
+  @container (max-width: 520px) {
+    .actions .main {
+      flex-basis: 100%;
+    }
   }
 </style>

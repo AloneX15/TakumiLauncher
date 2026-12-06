@@ -229,6 +229,125 @@ async fn bench_optimize() {
     }
 }
 
+/// Compares JVM settings on a throwaway instance: time to the menu and garbage-collection pauses while
+/// booting and then idling at the menu. Variants come from `TAKUMI_BENCH_VARIANTS`, `name=jvm args`
+/// separated by `;` (an empty value is the launcher's own choice), e.g.
+///
+/// ```text
+/// TAKUMI_BENCH_TEMP=fabric:26.3:0.20.1 TAKUMI_BENCH_VARIANTS="auto=;fixed4g=-Xmx4096M -Xms2048M;zgc=-XX:+UseZGC" \
+///   cargo test -p takumi-launcher bench_gc -- --ignored --nocapture
+/// ```
+///
+/// `TAKUMI_BENCH_TEMP` is `loader:minecraft[:loader version]` (default `vanilla:26.3`), `TAKUMI_BENCH_IDLE`
+/// the seconds at the menu (default 30). FPS is not measured: that needs a world and a human.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts the game and opens a window"]
+async fn bench_gc() {
+    use instance_manager::NewInstance;
+    use types::ModLoader;
+
+    let state = AppState::new(root()).unwrap();
+    let spec = std::env::var("TAKUMI_BENCH_TEMP").unwrap_or_else(|_| "vanilla:26.3".into());
+    let mut parts = spec.split(':');
+    let loader = match parts.next().unwrap() {
+        "fabric" => ModLoader::Fabric,
+        "quilt" => ModLoader::Quilt,
+        "forge" => ModLoader::Forge,
+        "neoforge" => ModLoader::NeoForge,
+        _ => ModLoader::Vanilla,
+    };
+    let version = parts.next().unwrap_or("26.3").to_string();
+    let mut instance = state
+        .instances
+        .create(NewInstance {
+            name: "takumi bench gc".into(),
+            minecraft_version: version,
+            mod_loader: loader,
+            mod_loader_version: parts.next().map(str::to_string),
+        })
+        .unwrap();
+    struct Delete<'a>(&'a AppState, uuid::Uuid);
+    impl Drop for Delete<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.instances.delete(self.1);
+        }
+    }
+    let _delete = Delete(&state, instance.id);
+    instance.settings.takumi_skins = Some(false);
+
+    let variants = std::env::var("TAKUMI_BENCH_VARIANTS").unwrap_or_else(|_| "auto=".into());
+    let idle = Duration::from_secs(
+        std::env::var("TAKUMI_BENCH_IDLE")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(30),
+    );
+    let logs = std::env::temp_dir().join(format!("takumi-bench-gc-{}", instance.id));
+    std::fs::create_dir_all(&logs).unwrap();
+
+    for variant in variants.split(';').filter(|v| !v.trim().is_empty()) {
+        let (name, args) = variant.split_once('=').unwrap_or((variant, ""));
+        for run in 1..=runs() {
+            let log = logs.join(format!("{name}-{run}.log"));
+            instance.settings.jvm_args = Some(format!("{args} -Xlog:gc:file={}", log.display()));
+            state.instances.save(&mut instance).unwrap();
+
+            let (booted_tx, mut booted_rx) = mpsc::unbounded_channel();
+            let sink = Timeline::new(Some(booted_tx));
+            let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+            let game = launch::run(&state, instance.id, stop_rx, &sink);
+            tokio::pin!(game);
+            let booted = tokio::select! {
+                result = &mut game => panic!("the game exited before booting: {result:?}"),
+                at = booted_rx.recv() => at.unwrap(),
+                _ = tokio::time::sleep(Duration::from_secs(600)) => panic!("timed out waiting for the game to boot"),
+            };
+            let spawned = sink.started("running").unwrap();
+            // Closing the game window during the idle time ends the run normally (needed for files the
+            // JVM writes on a clean exit, like a class-data archive).
+            let exited = tokio::select! {
+                _ = &mut game => true,
+                _ = tokio::time::sleep(idle) => false,
+            };
+            if !exited {
+                stop_tx.send(()).unwrap();
+                let _ = game.await;
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+
+            let pauses = gc_pauses(&std::fs::read_to_string(&log).unwrap_or_default());
+            let total: f64 = pauses.iter().sum();
+            let max = pauses.iter().cloned().fold(0.0, f64::max);
+            println!(
+                "[gc] {name} #{run}: java->menu {} ms, {} pausas, total {total:.0} ms, máx {max:.1} ms",
+                booted.duration_since(spawned).as_millis(),
+                pauses.len(),
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&logs);
+}
+
+/// Pause durations (ms) from a `-Xlog:gc` file: lines like `[1.234s][info][gc] GC(3) Pause Young (Normal)
+/// (G1 Evacuation Pause) 120M->40M(2048M) 5.123ms`. ZGC's concurrent phases are not pauses.
+fn gc_pauses(log: &str) -> Vec<f64> {
+    log.lines()
+        .filter(|line| line.contains("Pause"))
+        .filter_map(|line| line.trim_end().strip_suffix("ms"))
+        .filter_map(|line| line.rsplit(' ').next())
+        .filter_map(|ms| ms.parse::<f64>().ok())
+        .collect()
+}
+
+#[test]
+fn parses_gc_logs() {
+    let log = "[0.5s][info][gc] Using G1\n\
+               [1.2s][info][gc] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 120M->40M(2048M) 5.123ms\n\
+               [2.0s][info][gc] GC(1) Pause Remark 200M->180M(2048M) 1.500ms\n\
+               [3.0s][info][gc] GC(2) Concurrent Mark Cycle 50.000ms";
+    assert_eq!(gc_pauses(log), vec![5.123, 1.5]);
+}
+
 /// Puts a file back from its backup, even if the test panics.
 struct RestoreFile {
     path: PathBuf,

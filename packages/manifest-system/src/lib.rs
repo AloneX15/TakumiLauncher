@@ -18,13 +18,13 @@ use thiserror::Error;
 
 #[derive(Error, Debug)]
 pub enum ManifestError {
-    #[error("Manifiesto no válido: {0}")]
+    #[error("{}", types::t!("Manifiesto no válido: {e}", "Invalid manifest: {e}", e = .0))]
     Invalid(String),
 
-    #[error("La firma del manifiesto no es válida: no viene del servidor de Takumi o ha sido modificado.")]
+    #[error("{}", types::t!("La firma del manifiesto no es válida: no viene del servidor de Takumi o ha sido modificado.", "The manifest signature is invalid: it doesn't come from the Takumi server or was modified."))]
     SignatureVerificationFailed,
 
-    #[error("Clave pública de manifiestos no válida.")]
+    #[error("{}", types::t!("Clave pública de manifiestos no válida.", "Invalid manifest public key."))]
     BadPublicKey,
 }
 
