@@ -22,20 +22,13 @@
   import Content from './views/Content.svelte';
   import News from './views/News.svelte';
   import Icon from './components/Icon.svelte';
-  import SoundToggle from './components/SoundToggle.svelte';
-  import ThemeSelector from './components/ThemeSelector.svelte';
   import StatusLogos from './components/StatusLogos.svelte';
-  import LanguageSelector from './components/LanguageSelector.svelte';
   import { mountExperience } from './lib/experience.js';
   import { locale, t } from './lib/i18n.js';
 
-  const NAV = [
-    { id: 'instances' },
-    { id: 'news' },
-    { id: 'accounts' },
-    { id: 'skins' },
-    { id: 'settings' },
-  ];
+  // Accounts has no tab: the account button at the bottom of the sidebar opens it. Theme, language and sound
+  // live in Ajustes.
+  const NAV = [{ id: 'instances' }, { id: 'news' }, { id: 'skins' }, { id: 'settings' }];
 
   let view = 'instances';
   let consoleId = null;
@@ -123,9 +116,6 @@
       </nav>
 
       <div id="sidebar-options" class="sidebar-footer" class:expanded={mobileOptions}>
-        <div class="appearance"><span class="muted small">{$t('app.appearance')}</span><ThemeSelector /></div>
-        <div class="sound-control"><SoundToggle /><LanguageSelector /></div>
-
         {#if $launcherUpdate}
           <button class="update" on:click={() => openExternal($launcherUpdate.download_url)}>
             <span class="update-title">{$t('app.newVersion', { version: $launcherUpdate.version })}</span>
@@ -134,7 +124,16 @@
         {/if}
 
         <StatusLogos />
-        <button class="ghost account" on:click={() => (view = 'accounts')}>
+        <button
+          class="ghost account"
+          class:current={view === 'accounts'}
+          aria-current={view === 'accounts' ? 'page' : undefined}
+          title={$t('nav.accounts')}
+          on:click={() => {
+            view = 'accounts';
+            mobileOptions = false;
+          }}
+        >
           {#if active}
             <div class="avatar">{active.username[0].toUpperCase()}</div>
             <div class="who">
@@ -280,21 +279,8 @@
     flex-direction: column;
     gap: 6px;
   }
-  .appearance {
-    display: grid;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
   .mobile-options {
     display: none;
-  }
-  .sound-control {
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 12px;
-    margin-bottom: 12px;
-  }
-  .sound-control :global(button) {
-    width: 100%;
   }
   .view-content {
     animation: view-enter 320ms var(--ease-out);
@@ -321,6 +307,12 @@
     gap: 10px;
     padding: 8px;
     text-align: left;
+  }
+
+  /* The account button is the way into Cuentas: highlighted like a tab while it is open. */
+  .account.current {
+    background: var(--accent-soft);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 
   .avatar {
@@ -500,10 +492,6 @@
       padding-top: 16px;
       gap: 4px;
     }
-    .sound-control {
-      padding-bottom: 8px;
-      margin-bottom: 6px;
-    }
     .version {
       padding-top: 4px;
     }
@@ -543,7 +531,7 @@
     nav {
       grid-column: 1 / -1;
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 3px;
     }
     .nav {
@@ -567,10 +555,6 @@
     }
     .sidebar-footer.expanded {
       display: flex;
-    }
-    .sound-control {
-      display: grid;
-      gap: 8px;
     }
     .takumi {
       flex-wrap: nowrap;
