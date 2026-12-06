@@ -4,6 +4,13 @@ name: Release
 #   git tag -a v0.2.0 -m "- Novedad 1\n- Corrección 2" && git push origin v0.2.0
 # The tag message becomes the release notes on GitHub and on takumilabs.org.
 #
+# Builds, in parallel: Windows (NSIS installer .exe), macOS (universal .dmg for Intel and Apple Silicon) and Linux
+# (AppImage and .deb, on Ubuntu 22.04 so they also run on older distributions). None of them is code-signed yet.
+# Once every build has passed and the `release` environment is approved, the publish job creates the GitHub release
+# with all the files and registers it on the website.
+#
+# Pull requests that change this file only run the builds (nothing is published), to try them before tagging.
+#
 # Repository secrets needed to publish on the website (Settings → Secrets → Actions):
 #   TAKUMI_WEB_URL        e.g. https://takumilabs.org
 #   TAKUMI_RELEASE_TOKEN  same value as RELEASE_API_TOKEN on the web server
@@ -13,35 +20,62 @@ name: Release
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/release.yml']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    environment: release
-    env:
-      TAG: ${{ github.ref_name }}
+  version:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
 
-      - name: Check tag matches the app version
-        shell: bash
+      - name: Check the app version (and that the tag matches it)
         run: |
           app=$(node -p "require('./apps/launcher/src-tauri/tauri.conf.json').package.version")
           crate=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          tag="${TAG#v}"
-          if [ "$tag" != "$app" ] || [ "$tag" != "$crate" ]; then
-            echo "::error::Tag $TAG does not match tauri.conf.json ($app) / Cargo.toml ($crate). Bump both before tagging."
+          if [ "$app" != "$crate" ]; then
+            echo "::error::tauri.conf.json ($app) and Cargo.toml ($crate) have different versions."
             exit 1
           fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$app" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the app version ($app). Bump both before tagging."
+            exit 1
+          fi
+
+  build:
+    needs: version
+    name: build (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+            args: --bundles nsis
+            files: target/release/bundle/nsis/*-setup.exe
+          - platform: macos
+            os: macos-latest
+            # One .dmg for Intel and Apple Silicon Macs.
+            args: --target universal-apple-darwin --bundles dmg
+            files: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          - platform: linux
+            # Tauri 1 needs libwebkit2gtk-4.0, which Ubuntu 24.04 no longer ships; 22.04 also keeps glibc old enough
+            # for older distributions.
+            os: ubuntu-22.04
+            args: --bundles appimage,deb
+            files: |
+              target/release/bundle/appimage/*.AppImage
+              target/release/bundle/deb/*.deb
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
@@ -55,15 +89,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         with:
           toolchain: stable
+          targets: ${{ matrix.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-${{ matrix.platform }}
+
+      - name: Install system libraries (Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.0-dev libssl-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf file
 
       - name: Install dependencies
         run: |
           pnpm install --frozen-lockfile
           npm install --global @tauri-apps/cli@1.6.3
 
-      - name: Build installer
+      - name: Build
         working-directory: apps/launcher
         env:
           # Baked into the binary; without it the launcher talks to http://localhost:5173.
@@ -71,60 +115,95 @@ jobs:
           # Public key that verifies private instance manifests (GET /api/launcher/manifest-key on the web).
           # Without it release builds refuse to play private instances.
           TAKUMI_MANIFEST_PUBKEY: ${{ secrets.TAKUMI_MANIFEST_PUBKEY }}
-        run: tauri build --bundles nsis
+          # GitHub runners have no FUSE: the AppImage tools run extracted.
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: tauri build ${{ matrix.args }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-${{ matrix.platform }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installer-*
+          path: dist
+          merge-multiple: true
 
       - name: Create GitHub release
-        id: release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          installer=$(ls target/release/bundle/nsis/*-setup.exe | head -n1)
-          name=$(basename "$installer")
+          ls -l dist
           notes=$(git tag -l --format='%(contents)' "$TAG")
           prerelease=""
-          channel="stable"
-          if [[ "$TAG" == *-* ]]; then prerelease="--prerelease"; channel="beta"; fi
-
+          if [[ "$TAG" == *-* ]]; then prerelease="--prerelease"; fi
           if [ -n "$notes" ]; then
-            gh release create "$TAG" "$installer" --title "Takumi Launcher ${TAG#v}" --notes "$notes" $prerelease
+            gh release create "$TAG" dist/* --title "Takumi Launcher ${TAG#v}" --notes "$notes" $prerelease
           else
-            gh release create "$TAG" "$installer" --title "Takumi Launcher ${TAG#v}" --generate-notes $prerelease
+            gh release create "$TAG" dist/* --title "Takumi Launcher ${TAG#v}" --generate-notes $prerelease
           fi
 
-          {
-            echo "installer=$installer"
-            echo "name=$name"
-            echo "channel=$channel"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Publish on takumilabs.org
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           WEB_URL: ${{ secrets.TAKUMI_WEB_URL }}
           RELEASE_TOKEN: ${{ secrets.TAKUMI_RELEASE_TOKEN }}
-          INSTALLER: ${{ steps.release.outputs.installer }}
-          NAME: ${{ steps.release.outputs.name }}
-          CHANNEL: ${{ steps.release.outputs.channel }}
         run: |
           if [ -z "$WEB_URL" ] || [ -z "$RELEASE_TOKEN" ]; then
             echo "::warning::TAKUMI_WEB_URL / TAKUMI_RELEASE_TOKEN not set; the release was not published on the website."
             exit 0
           fi
           release=$(gh release view "$TAG" --json url,body,assets)
-          download_url=$(echo "$release" | jq -r --arg n "$NAME" '.assets[] | select(.name == $n) | .url')
+          url_of() { echo "$release" | jq -r --arg n "$1" '.assets[] | select(.name == $n) | .url'; }
+          channel="stable"
+          if [[ "$TAG" == *-* ]]; then channel="beta"; fi
+
+          # The Windows installer is the release's main file (what launcher 0.1.0 reads); the rest go in `assets`.
+          installer=$(ls dist/*-setup.exe)
+          assets='[]'
+          for file in dist/*.dmg dist/*.AppImage dist/*.deb; do
+            name=$(basename "$file")
+            case "$name" in
+              *.dmg) platform=macos kind=dmg ;;
+              *.AppImage) platform=linux kind=appimage ;;
+              *.deb) platform=linux kind=deb ;;
+            esac
+            assets=$(jq --arg platform "$platform" --arg kind "$kind" --arg name "$name" --arg url "$(url_of "$name")" \
+              --argjson size "$(stat -c %s "$file")" --arg sha256 "$(sha256sum "$file" | cut -d' ' -f1)" \
+              '. + [{platform: $platform, kind: $kind, file_name: $name, download_url: $url, file_size: $size, sha256: $sha256}]' \
+              <<<"$assets")
+          done
+
           payload=$(jq -n \
             --arg version "${TAG#v}" \
-            --arg channel "$CHANNEL" \
+            --arg channel "$channel" \
             --arg notes "$(echo "$release" | jq -r .body)" \
-            --arg download_url "$download_url" \
-            --arg file_name "$NAME" \
-            --argjson file_size "$(stat -c %s "$INSTALLER")" \
-            --arg sha256 "$(sha256sum "$INSTALLER" | cut -d' ' -f1)" \
+            --arg download_url "$(url_of "$(basename "$installer")")" \
+            --arg file_name "$(basename "$installer")" \
+            --argjson file_size "$(stat -c %s "$installer")" \
+            --arg sha256 "$(sha256sum "$installer" | cut -d' ' -f1)" \
             --arg github_url "$(echo "$release" | jq -r .url)" \
-            '{version: $version, channel: $channel, notes: $notes, download_url: $download_url,
-              file_name: $file_name, file_size: $file_size, sha256: $sha256, github_url: $github_url, publish: true}')
+            --argjson assets "$assets" \
+            '{version: $version, channel: $channel, notes: $notes, download_url: $download_url, file_name: $file_name,
+              file_size: $file_size, sha256: $sha256, github_url: $github_url, publish: true, assets: $assets}')
+          echo "$payload" | jq '{version, file_name, assets: [.assets[] | {platform, kind, file_name, file_size}]}'
           curl --fail-with-body --silent --show-error \
             -X POST "${WEB_URL%/}/api/releases" \
             -H "Authorization: Bearer $RELEASE_TOKEN" \
