@@ -146,11 +146,23 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # The Linux artifact keeps its appimage/ and deb/ folders: every file goes to dist/ itself.
+      - name: Collect the installers
+        run: |
+          find dist -mindepth 2 -type f -exec mv -t dist {} +
+          find dist -mindepth 1 -type d -empty -delete
+          ls -l dist
+          for pattern in '*-setup.exe' '*.dmg' '*.AppImage' '*.deb'; do
+            if [ "$(find dist -maxdepth 1 -name "$pattern" | wc -l)" != 1 ]; then
+              echo "::error::Expected exactly one $pattern in dist/."
+              exit 1
+            fi
+          done
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -l dist
           notes=$(git tag -l --format='%(contents)' "$TAG")
           prerelease=""
           if [[ "$TAG" == *-* ]]; then prerelease="--prerelease"; fi
