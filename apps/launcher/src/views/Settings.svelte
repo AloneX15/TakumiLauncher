@@ -5,6 +5,7 @@
   import { locale, t } from '../lib/i18n.js';
   import ThemeSelector from '../components/ThemeSelector.svelte';
   import LanguageSelector from '../components/LanguageSelector.svelte';
+  import LegalNotice from '../components/LegalNotice.svelte';
 
   // Edit a copy; the store only changes once the backend has saved it.
   let draft = { ...$settingsView.settings, java_path: $settingsView.settings.java_path ?? '' };
@@ -221,6 +222,12 @@
   </label>
 </section>
 
+<section class="card about">
+  <h2>{$t('legal.about')}</h2>
+  <div class="small"><LegalNotice /></div>
+  {#if $appInfo}<p class="muted small version">Takumi Launcher v{$appInfo.version}</p>{/if}
+</section>
+
 <style>
   header {
     margin-bottom: 22px;
@@ -237,6 +244,10 @@
 
   .check {
     cursor: pointer;
+  }
+
+  .about .version {
+    margin: 12px 0 0;
   }
   .preference {
     margin-bottom: 18px;

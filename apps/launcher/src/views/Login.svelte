@@ -5,6 +5,7 @@
   import SoundToggle from '../components/SoundToggle.svelte';
   import ThemeSelector from '../components/ThemeSelector.svelte';
   import LanguageSelector from '../components/LanguageSelector.svelte';
+  import LegalNotice from '../components/LegalNotice.svelte';
   import { t } from '../lib/i18n.js';
 
   let user = '';
@@ -154,6 +155,8 @@
       <p class="lost muted small">{$t('login.lostAccess')}</p>
     {/if}
   </div>
+
+  <LegalNotice compact />
 
   {#if $appInfo}
     <div class="version muted small">v{$appInfo.version}</div>
