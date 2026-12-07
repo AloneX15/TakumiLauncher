@@ -2,6 +2,11 @@
 
 Premium Minecraft Launcher built for **performance**, **security**, and **scalability**.
 
+> **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
+>
+> Takumi Launcher is published by **TakumiStudios**, which is responsible for the launcher and its services.
+> Contact: marcellcasas150205@hotmail.com
+
 ```
 TakumiLabs
     ↓

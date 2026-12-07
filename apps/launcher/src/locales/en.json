@@ -366,5 +366,11 @@
     "natives": "Preparing libraries…",
     "starting": "Starting…",
     "running": "Running"
+  },
+  "legal": {
+    "about": "About",
+    "disclaimer": "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.",
+    "publisher": "Takumi Launcher is published by TakumiStudios, which is responsible for the launcher and its services.",
+    "contact": "Contact"
   }
 }
