@@ -16,6 +16,15 @@ const XBL_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
 const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 const MC_LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
 const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+const MC_ENTITLEMENTS_URL: &str = "https://api.minecraftservices.com/entitlements/mcstore";
+/// Entitlement names that grant Minecraft: Java Edition, bought or through
+/// Xbox Game Pass.
+const JAVA_ENTITLEMENTS: &[&str] = &[
+    "game_minecraft",
+    "product_minecraft",
+    "product_game_pass_pc",
+    "product_game_pass_ultimate",
+];
 
 #[derive(Error, Debug)]
 pub enum AuthError {
@@ -218,6 +227,24 @@ impl MicrosoftAuth {
         let access_token = string_field(&login, "access_token")?;
         let expires_in = login["expires_in"].as_i64().unwrap_or(3600);
 
+        // A profile alone is not proof of ownership: it outlives an expired
+        // Game Pass. Checked on every sign-in and refresh, so every launch.
+        let entitlements: Value = self
+            .client
+            .get(MC_ENTITLEMENTS_URL)
+            .bearer_auth(&access_token)
+            .send()
+            .await
+            .map_err(network)?
+            .error_for_status()
+            .map_err(network)?
+            .json()
+            .await
+            .map_err(network)?;
+        if !owns_java_edition(&entitlements) {
+            return Err(AuthError::GameNotOwned);
+        }
+
         let response = self
             .client
             .get(MC_PROFILE_URL)
@@ -226,9 +253,21 @@ impl MicrosoftAuth {
             .await
             .map_err(network)?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Err(AuthError::GameNotOwned);
+            // Owns the game (e.g. new Game Pass) but has not picked a name yet.
+            return Err(AuthError::AuthenticationFailed(
+                types::t!(
+                    "esta cuenta aún no tiene perfil de Minecraft; abre una vez el Minecraft Launcher oficial para elegir tu nombre",
+                    "this account has no Minecraft profile yet; open the official Minecraft Launcher once to choose your name"
+                )
+                .into(),
+            ));
         }
-        let profile: Value = response.json().await.map_err(network)?;
+        let profile: Value = response
+            .error_for_status()
+            .map_err(network)?
+            .json()
+            .await
+            .map_err(network)?;
 
         Ok(MinecraftSession {
             uuid: string_field(&profile, "id")?,
@@ -269,6 +308,17 @@ impl MicrosoftAuth {
 fn network(error: reqwest::Error) -> AuthError {
     // `without_url` keeps query strings out of error messages and logs.
     AuthError::Network(error.without_url().to_string())
+}
+
+/// Whether a `/entitlements/mcstore` response grants Java Edition. An account
+/// without the game gets an empty `items` list.
+fn owns_java_edition(entitlements: &Value) -> bool {
+    entitlements["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["name"].as_str())
+        .any(|name| JAVA_ENTITLEMENTS.contains(&name))
 }
 
 fn parse_token(body: Value) -> AuthResult<MicrosoftToken> {
@@ -423,6 +473,28 @@ mod tests {
             oauth_error(&json!({"error": "invalid_grant", "error_description": "Bad token\r\nTrace ID: 1"})).unwrap(),
             "invalid_grant: Bad token"
         );
+    }
+
+    #[test]
+    fn java_ownership_from_entitlements() {
+        let item = |name: &str| json!({ "name": name, "signature": "jwt" });
+        let with = |items: Vec<Value>| json!({ "items": items, "signature": "jwt", "keyId": "1" });
+
+        assert!(owns_java_edition(&with(vec![
+            item("product_minecraft"),
+            item("game_minecraft")
+        ])));
+        assert!(owns_java_edition(&with(vec![item("product_game_pass_pc")])));
+        // No game, or only other games.
+        assert!(!owns_java_edition(&with(vec![])));
+        assert!(!owns_java_edition(&with(vec![
+            item("product_minecraft_bedrock"),
+            item("game_minecraft_bedrock"),
+            item("game_dungeons"),
+        ])));
+        // Malformed answers never count as ownership.
+        assert!(!owns_java_edition(&json!({})));
+        assert!(!owns_java_edition(&json!({ "items": "game_minecraft" })));
     }
 
     #[test]

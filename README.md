@@ -178,8 +178,12 @@ Microsoft requires every launcher to use its own Azure application:
 2. Under *Authentication*, enable **Allow public client flows**.
 3. Request access to the Minecraft API for that app id from Mojang
    (<https://aka.ms/mce-reviewappid>); new app ids are rejected until approved.
-4. Provide the application (client) id in **Ajustes → Inicio de sesión con Microsoft**, or via
-   the `TAKUMI_MS_CLIENT_ID` environment variable (also read at build time to bake it into a release).
+4. Provide the application (client) id through the `TAKUMI_MS_CLIENT_ID` environment variable. It is read at run
+   time (development) and at build time; release builds get it from the `TAKUMI_MS_CLIENT_ID` repository secret
+   (`.github/workflows/release.yml`). Players never configure it.
+
+Every sign-in and session refresh checks that the account owns Minecraft: Java Edition (bought or through Xbox Game
+Pass) with `/entitlements/mcstore`; a Minecraft profile alone is not enough, because it outlives an expired Game Pass.
 
 ## 📁 Project Structure
 

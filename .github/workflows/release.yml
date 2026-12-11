@@ -115,6 +115,9 @@ jobs:
           # Public key that verifies private instance manifests (GET /api/launcher/manifest-key on the web).
           # Without it release builds refuse to play private instances.
           TAKUMI_MANIFEST_PUBKEY: ${{ secrets.TAKUMI_MANIFEST_PUBKEY }}
+          # Azure client id approved by Mojang for Microsoft sign-in. Without it the launcher shows
+          # Microsoft sign-in as "coming soon".
+          TAKUMI_MS_CLIENT_ID: ${{ secrets.TAKUMI_MS_CLIENT_ID }}
           # GitHub runners have no FUSE: the AppImage tools run extracted.
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: tauri build ${{ matrix.args }}
