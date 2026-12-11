@@ -1,7 +1,9 @@
 <script>
   import { invoke, openExternal } from '../lib/api.js';
-  import { accounts, attempt, deviceCode, session, settingsView, toast } from '../lib/stores.js';
+  import { accounts, attempt, microsoftLogin, session, settingsView, toast } from '../lib/stores.js';
   import { t } from '../lib/i18n.js';
+  import Icon from '../components/Icon.svelte';
+  import MicrosoftLogo from '../components/MicrosoftLogo.svelte';
 
   let startingLogin = false;
   let confirmingRemoval = null;
@@ -17,22 +19,33 @@
 
   async function loginWithMicrosoft() {
     startingLogin = true;
-    const code = await attempt(invoke('start_microsoft_login'));
+    const url = await attempt(invoke('start_microsoft_login'));
+    startingLogin = false;
+    if (url) {
+      microsoftLogin.set({ url });
+      await attempt(openExternal(url));
+    }
+  }
+
+  /** For players whose browser cannot come back to the launcher: a code typed on Microsoft's page. */
+  async function loginWithCode() {
+    startingLogin = true;
+    const code = await attempt(invoke('start_microsoft_code_login'));
     startingLogin = false;
     if (code) {
-      deviceCode.set(code);
-      openExternal(code.verification_uri);
+      microsoftLogin.set(code);
+      await attempt(openExternal(code.verification_uri));
     }
   }
 
   async function cancelLogin() {
     await attempt(invoke('cancel_microsoft_login'));
-    deviceCode.set(null);
+    microsoftLogin.set(null);
   }
 
   async function copyCode() {
     try {
-      await navigator.clipboard.writeText($deviceCode.user_code);
+      await navigator.clipboard.writeText($microsoftLogin.user_code);
       toast($t('accounts.codeCopied'), 'success');
     } catch {
       toast($t('accounts.copyFailed'), 'error');
@@ -90,12 +103,29 @@
     {$t('account.microsoft')}
     {#if !microsoftAvailable}<span class="soon">{$t('common.comingSoon')}</span>{/if}
   </h2>
-  {#if $deviceCode}
+  {#if $microsoftLogin?.url}
+    <div class="progress" role="status">
+      <span class="spinner" aria-hidden="true" />
+      <div>
+        <strong>{$microsoftLogin.verifying ? $t('accounts.verifyingTitle') : $t('accounts.browserTitle')}</strong>
+        <p class="muted">{$microsoftLogin.verifying ? $t('accounts.verifyingText') : $t('accounts.browserText')}</p>
+      </div>
+    </div>
+    {#if !$microsoftLogin.verifying}
+      <p class="muted small">{$t('accounts.browserAddress')}</p>
+      <div class="row">
+        <button on:click={() => attempt(openExternal($microsoftLogin.url))}>{$t('accounts.reopenPage')}</button>
+        <button class="ghost" disabled={startingLogin} on:click={loginWithCode}>{$t('accounts.useCode')}</button>
+        <div class="spacer" />
+        <button on:click={cancelLogin}>{$t('common.cancel')}</button>
+      </div>
+    {/if}
+  {:else if $microsoftLogin}
     <p class="muted">{$t('accounts.enterCode')}</p>
-    <div class="code selectable">{$deviceCode.user_code}</div>
+    <div class="code selectable">{$microsoftLogin.user_code}</div>
     <div class="row">
       <button on:click={copyCode}>{$t('accounts.copyCode')}</button>
-      <button on:click={() => openExternal($deviceCode.verification_uri)}>
+      <button on:click={() => openExternal($microsoftLogin.verification_uri)}>
         {$t('accounts.reopenPage')}
       </button>
       <div class="spacer" />
@@ -104,12 +134,17 @@
     </div>
   {:else if microsoftAvailable}
     <p class="muted">{$t('accounts.microsoftIntro')}</p>
-    <button class="primary" disabled={startingLogin} on:click={loginWithMicrosoft}>
-      {startingLogin ? $t('accounts.connecting') : $t('login.microsoft')}
+    <button class="microsoft" disabled={startingLogin} on:click={loginWithMicrosoft}>
+      <MicrosoftLogo size={19} />
+      {$t('login.microsoft')}
     </button>
+    <p class="private muted small"><Icon name="lock" size={15} />{$t('accounts.browserPrivacy')}</p>
   {:else}
     <p class="muted">{$t('accounts.microsoftSoon')}</p>
-    <button class="primary" disabled>{$t('login.microsoft')}</button>
+    <button class="microsoft" disabled>
+      <MicrosoftLogo size={19} />
+      {$t('login.microsoft')}
+    </button>
   {/if}
 </section>
 
@@ -171,6 +206,52 @@
 
   .username {
     font-weight: 600;
+  }
+  /* Colours, type and proportions of Microsoft's own sign-in button. */
+  .microsoft,
+  .microsoft:hover:not(:disabled) {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 41px;
+    padding: 0 14px;
+    border: 1px solid #8c8c8c;
+    border-radius: 4px;
+    background: #fff;
+    color: #5e5e5e;
+    font:
+      600 15px/1 'Segoe UI',
+      system-ui,
+      sans-serif;
+  }
+  .microsoft:hover:not(:disabled) {
+    background: #f3f3f3;
+  }
+  .private {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 12px 0 0;
+  }
+  .progress {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .spinner {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    margin-top: 2px;
+    border: 2.5px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 900ms linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .heading {
     gap: 10px;

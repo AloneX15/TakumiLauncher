@@ -1,8 +1,12 @@
 //! TakumiLauncher - Authentication System
 //!
-//! Microsoft account sign-in for Minecraft (OAuth2 device code flow →
-//! Xbox Live → XSTS → Minecraft services) and secure refresh-token storage
-//! in the operating system's credential store.
+//! Microsoft account sign-in for Minecraft (OAuth2 in the player's browser, or
+//! with a device code → Xbox Live → XSTS → Minecraft services) and secure
+//! refresh-token storage in the operating system's credential store.
+
+mod browser;
+
+pub use browser::{BrowserLogin, BrowserReturn, BrowserTab, CLEAN_URL_SCRIPT};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -28,8 +32,11 @@ const JAVA_ENTITLEMENTS: &[&str] = &[
 
 #[derive(Error, Debug)]
 pub enum AuthError {
-    #[error("{}", types::t!("El código de inicio de sesión ha caducado. Inténtalo de nuevo.", "The sign-in code expired. Try again."))]
+    #[error("{}", types::t!("El inicio de sesión ha caducado. Inténtalo de nuevo.", "The sign-in expired. Try again."))]
     TokenExpired,
+
+    #[error("{}", types::t!("Has cancelado el inicio de sesión con Microsoft.", "You cancelled the Microsoft sign-in."))]
+    Cancelled,
 
     #[error("{}", types::t!("Autenticación fallida: {e}", "Authentication failed: {e}", e = .0))]
     AuthenticationFailed(String),
@@ -144,9 +151,7 @@ impl MicrosoftAuth {
                 Some("authorization_pending") => continue,
                 Some("slow_down") => interval += 5,
                 Some("expired_token") => return Err(AuthError::TokenExpired),
-                Some("authorization_declined") => {
-                    return Err(AuthError::AuthenticationFailed("inicio de sesión rechazado".into()))
-                }
+                Some("authorization_declined") => return Err(AuthError::Cancelled),
                 Some(_) => return Err(AuthError::AuthenticationFailed(oauth_error(&body).unwrap_or_default())),
                 None => return self.exchange(parse_token(body)?).await,
             }

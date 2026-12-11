@@ -12,6 +12,7 @@ mod game_logs;
 mod gpu_preference;
 mod install;
 mod launch;
+mod login_page;
 mod memory;
 mod modpack;
 mod private_instances;
@@ -72,6 +73,7 @@ fn main() {
             commands::remove_account,
             commands::set_active_account,
             commands::start_microsoft_login,
+            commands::start_microsoft_code_login,
             commands::cancel_microsoft_login,
             commands::get_settings,
             commands::save_settings,

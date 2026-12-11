@@ -26,7 +26,7 @@ The desktop launcher is functional:
 - Duplicate instances with their worlds and mods
 - Parallel, SHA-1 verified downloads of client, libraries and assets with progress
 - Automatic Java: the exact runtime each version needs is installed from Mojang's distribution
-- Microsoft accounts (device code flow, refresh token kept in the OS credential store), which take priority, and one
+- Microsoft accounts (sign-in in the player's browser, or with a code; refresh token kept in the OS credential store), which take priority, and one
   offline profile that is always the Takumi account's username (with the vanilla offline-mode UUID); players cannot
   make up offline names (`apps/launcher/src-tauri/src/accounts.rs`)
 - Live game console, stop/cancel, per-instance folder access
@@ -175,12 +175,19 @@ Microsoft requires every launcher to use its own Azure application:
 
 1. Register an app in the [Azure Portal](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade)
    with account type **Personal Microsoft accounts only**.
-2. Under *Authentication*, enable **Allow public client flows**.
+2. Under *Authentication*, add the platform **Mobile and desktop applications** with the redirect URI
+   `http://localhost` (sign-in in the browser; Microsoft ignores the port) and enable **Allow public client flows**
+   (sign-in with a code).
 3. Request access to the Minecraft API for that app id from Mojang
    (<https://aka.ms/mce-reviewappid>); new app ids are rejected until approved.
 4. Provide the application (client) id through the `TAKUMI_MS_CLIENT_ID` environment variable. It is read at run
    time (development) and at build time; release builds get it from the `TAKUMI_MS_CLIENT_ID` repository secret
    (`.github/workflows/release.yml`). Players never configure it.
+
+The button opens Microsoft's page in the player's own browser (authorization code flow with PKCE, see
+`packages/auth-system/src/browser.rs`), so the launcher never sees the password. Microsoft sends the browser back to a
+one-off address on the same machine, where the launcher shows the outcome (`login_page.rs`). "Use a code" is the
+fallback for browsers that cannot come back.
 
 Every sign-in and session refresh checks that the account owns Minecraft: Java Edition (bought or through Xbox Game
 Pass) with `/entitlements/mcstore`; a Minecraft profile alone is not enough, because it outlives an expired Game Pass.

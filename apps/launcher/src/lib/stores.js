@@ -25,8 +25,11 @@ export const launches = writable({});
 /** Instance id -> array of console lines. */
 export const logs = writable({});
 export const toasts = writable([]);
-/** Pending Microsoft sign-in: `{ user_code, verification_uri }` or null. */
-export const deviceCode = writable(null);
+/**
+ * Pending Microsoft sign-in, or null: `{ url, verifying }` in the browser (`verifying` once the player is
+ * back from Microsoft's page), or `{ user_code, verification_uri }` with a code.
+ */
+export const microsoftLogin = writable(null);
 
 let toastId = 0;
 export function toast(message, kind = 'info') {
@@ -241,8 +244,11 @@ export async function init() {
       }
       refreshInstances();
     }),
+    listen('auth-verifying', () => {
+      microsoftLogin.update((login) => login && { ...login, verifying: true });
+    }),
     listen('auth-done', (updated) => {
-      deviceCode.set(null);
+      microsoftLogin.set(null);
       accounts.set(updated);
       toast(tr('toast.signedIn'), 'success');
     }),
@@ -256,7 +262,7 @@ export async function init() {
       toast(tr('toast.sessionEnded'), 'error');
     }),
     listen('auth-error', (error) => {
-      deviceCode.set(null);
+      microsoftLogin.set(null);
       toast(error, 'error');
     }),
   ]);
