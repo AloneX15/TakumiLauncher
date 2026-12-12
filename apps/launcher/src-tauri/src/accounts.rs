@@ -239,30 +239,32 @@ pub async fn launch_auth(state: &AppState) -> anyhow::Result<LaunchAuth> {
         });
     }
 
-    let cached = state.sessions.lock().unwrap().get(&account.id).cloned();
-    let session = match cached.filter(MinecraftSession::is_valid) {
-        Some(session) => session,
-        None => {
-            let client_id = crate::settings::microsoft_client_id().context(missing_client_id())?;
-            let refresh_token = state.vault.load(&account.id)?.context(types::t!(
-                "La sesión de esta cuenta ya no está guardada. Vuelve a iniciar sesión.",
-                "This account's session is no longer saved. Sign in again."
-            ))?;
-            let session = MicrosoftAuth::new(state.http().clone(), client_id)
-                .refresh(&refresh_token)
-                .await?;
-            // Persists the rotated refresh token and any username change.
-            store_session_keeping_active(state, &account, session.clone())?;
-            session
-        }
-    };
-
+    let session = microsoft_session(state, &account).await?;
     Ok(LaunchAuth {
         username: session.username,
         uuid: session.uuid,
         access_token: session.access_token,
         user_type: "msa",
     })
+}
+
+/// A valid Minecraft session of a Microsoft account, refreshing it when the cached one is missing or about to expire.
+pub async fn microsoft_session(state: &AppState, account: &Account) -> anyhow::Result<MinecraftSession> {
+    let cached = state.sessions.lock().unwrap().get(&account.id).cloned();
+    if let Some(session) = cached.filter(MinecraftSession::is_valid) {
+        return Ok(session);
+    }
+    let client_id = crate::settings::microsoft_client_id().context(missing_client_id())?;
+    let refresh_token = state.vault.load(&account.id)?.context(types::t!(
+        "La sesión de esta cuenta ya no está guardada. Vuelve a iniciar sesión.",
+        "This account's session is no longer saved. Sign in again."
+    ))?;
+    let session = MicrosoftAuth::new(state.http().clone(), client_id)
+        .refresh(&refresh_token)
+        .await?;
+    // Persists the rotated refresh token and any username change.
+    store_session_keeping_active(state, account, session.clone())?;
+    Ok(session)
 }
 
 fn store_session_keeping_active(state: &AppState, account: &Account, session: MinecraftSession) -> anyhow::Result<()> {

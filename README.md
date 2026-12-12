@@ -26,15 +26,15 @@ The desktop launcher is functional:
 - Duplicate instances with their worlds and mods
 - Parallel, SHA-1 verified downloads of client, libraries and assets with progress
 - Automatic Java: the exact runtime each version needs is installed from Mojang's distribution
-- Microsoft accounts (sign-in in the player's browser, or with a code; refresh token kept in the OS credential store), which take priority, and one
-  offline profile that is always the Takumi account's username (with the vanilla offline-mode UUID); players cannot
+- Microsoft accounts (sign-in in the player's browser, or with a code; refresh token kept in the OS credential store; also from the start screen, before the Takumi sign-in), which take priority,
+  and one offline profile that is always the Takumi account's username (with the vanilla offline-mode UUID); players cannot
   make up offline names (`apps/launcher/src-tauri/src/accounts.rs`)
 - Live game console, stop/cancel, per-instance folder access
 - Mandatory **Takumi account** sign-in, a news tab and a new-version notice, all served by the
   [TakumiWeb](https://github.com/AloneX15/TakumiWeb) website (see below)
 
 Not implemented yet: CurseForge modpacks (their API requires a key), launcher self-update, code signing, the content
-API (`apps/api` only serves health/info), Microsoft sign-in on the start screen (the button is a placeholder), and the
+API (`apps/api` only serves health/info), and the
 TakumiLabs manifest / differential update pipeline (`manifest-system`, `update-engine` only define types).
 
 ## 🌐 Takumi account and website

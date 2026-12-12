@@ -250,7 +250,8 @@ export async function init() {
     listen('auth-done', (updated) => {
       microsoftLogin.set(null);
       accounts.set(updated);
-      toast(tr('toast.signedIn'), 'success');
+      // On the start screen the sign-in card already says so, and the player is not in yet.
+      if (get(session)) toast(tr('toast.signedIn'), 'success');
     }),
     // The session is shown from cache at start-up and checked in the background.
     listen('session-changed', (updated) => {

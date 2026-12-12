@@ -36,10 +36,33 @@ lanzamiento si algo falla:
    `TAKUMI_WEB_URL`, por variables de entorno (nunca en la línea de comandos). Sin token el mod no hace nada: así solo
    funciona desde Takumi Launcher. El token dura 7 días y muere con la sesión de Takumi.
 
-## Vista Skins (`src/views/Skins.svelte`, `src-tauri/src/skins.rs`)
+## Vista Skins (`src/views/Skins.svelte`)
 
-Comandos `get_skin`, `upload_skin`, `set_skin_model` y `delete_skin` contra `/api/launcher/skin`. Las imágenes llegan a
-la interfaz como `data:` URL, así que la CSP no cambia; la vista previa 3D usa skinview3d (se carga solo al abrir la
-vista). Tras un cambio se escribe `.takumi/skin.json` en las instancias en marcha y el mod recarga las skins al momento.
+El jugador elige dónde se guarda: **Takumi**, **Minecraft** (la skin oficial de su cuenta de Microsoft) o **las dos**. La
+regla es una sola: lo que se ve en la vista previa es exactamente lo que llevarán las cuentas elegidas, y nada cambia
+hasta pulsar **Guardar**. La lógica está en `src/lib/skinDraft.js`, con tests. Si una cuenta falla, la otra se queda
+guardada y volver a pulsar Guardar solo envía lo que falta.
+
+| | Takumi | Minecraft |
+| --- | --- | --- |
+| Módulo (`src-tauri/src`) | `skins.rs` | `minecraft_skins.rs` |
+| Comandos | `get_skin`, `save_skin` | `get_minecraft_skin`, `save_minecraft_skin` |
+| API | `/api/launcher/skin` de la web | `api.minecraftservices.com/minecraft/profile` |
+| Capa | Cualquier imagen | Solo las de la cuenta: Mojang no permite subir capas |
+| Se ve en el juego | Al momento (`.takumi/skin.json`) | Al volver a entrar al mundo o servidor |
+
+- **Cuenta real.** Los cambios de Minecraft afectan a la cuenta del jugador también fuera del launcher. Cada petición
+  lleva el id de la cuenta que se estaba viendo, y antes de cambiar la skin se guarda en la galería la que llevaba: si no
+  se puede copiar, no se cambia.
+- **Imágenes** (`skin_image.rs`). Todas (archivo, web y Minecraft) pasan por la misma limpieza que hacen el juego y
+  TakumiWeb (`src/lib/server/skin-image.ts`; si cambia una, hay que cambiar la otra). El id es el hash de los píxeles
+  visibles, así que la misma skin se reconoce en las dos cuentas aunque el archivo sea distinto. Al elegir un archivo se
+  detecta si está dibujado para brazos finos.
+- **Galería «Tus skins»** (`skin_library.rs`). Solo en este PC, en `<datos>/skins/`: un `<id>.png` y un `<id>.json`
+  (nombre, brazos y último uso) por skin, hasta 200. Entran las skins guardadas desde el launcher y las que sustituyen.
+- **Arrastrar archivos** usa el evento de Tauri (`onFileDrop` en `lib/api.js`): la WebView no recibe los archivos.
+
+Las imágenes llegan a la interfaz como `data:` URL, así que la CSP no cambia. La vista previa 3D usa skinview3d, que se
+carga solo al abrir la vista; la galería dibuja miniaturas planas en un `canvas`.
 
 Contrato de la API: `takumi-webpage/docs/launcher-integration.md` §8.

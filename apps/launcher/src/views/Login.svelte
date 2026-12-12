@@ -1,10 +1,9 @@
 <script>
   import { invoke, openExternal } from '../lib/api.js';
-  import { appInfo, attempt, checkWeb, session, webStatus } from '../lib/stores.js';
+  import { accounts, appInfo, attempt, checkWeb, microsoftLogin, session, settingsView, webStatus } from '../lib/stores.js';
   import Logo from '../components/Logo.svelte';
-  import SoundToggle from '../components/SoundToggle.svelte';
-  import ThemeSelector from '../components/ThemeSelector.svelte';
-  import LanguageSelector from '../components/LanguageSelector.svelte';
+  import MicrosoftLogo from '../components/MicrosoftLogo.svelte';
+  import MicrosoftSignIn from '../components/MicrosoftSignIn.svelte';
   import LegalNotice from '../components/LegalNotice.svelte';
   import { t } from '../lib/i18n.js';
 
@@ -23,6 +22,9 @@
   $: webUrl = $appInfo?.web_url ?? 'http://localhost:5173';
   // The Takumi logo turns grey while the server cannot be reached.
   $: offline = !['connected', 'unknown'].includes($webStatus.status);
+  // Microsoft comes first when the player wants: the account is kept, and Takumi is still needed to get in.
+  $: microsoftAvailable = $settingsView?.microsoft_login_available ?? false;
+  $: microsoftAccount = $accounts.accounts.find((a) => a.kind === 'microsoft');
 
   async function login() {
     signingIn = true;
@@ -66,11 +68,8 @@
 
 </script>
 
+<!-- Theme, language and sound live in Ajustes; until then they follow the system. -->
 <div class="screen">
-  <div class="utilities">
-    <ThemeSelector />
-    <div class="sound"><SoundToggle /><LanguageSelector /></div>
-  </div>
   <div class="card panel">
     <div class="brand">
       <button
@@ -90,9 +89,23 @@
       </div>
     </div>
 
-    {#if step === 'password'}
+    {#if step === 'password' && $microsoftLogin}
+      <h1>{$t('login.microsoft')}</h1>
+      <p class="muted">{$t('login.microsoftThen')}</p>
+      <MicrosoftSignIn />
+    {:else if step === 'password'}
       <h1>{$t('login.title')}</h1>
-      <p class="muted">{$t('login.intro')}</p>
+      {#if microsoftAccount}
+        <div class="linked" role="status">
+          <MicrosoftLogo size={20} />
+          <div>
+            <strong>{$t('login.microsoftLinked', { name: microsoftAccount.username })}</strong>
+            <p class="muted small">{$t('login.microsoftNext')}</p>
+          </div>
+        </div>
+      {:else}
+        <p class="muted">{$t('login.intro')}</p>
+      {/if}
 
       <form on:submit|preventDefault={login}>
         <label class="field">
@@ -108,11 +121,10 @@
         </button>
       </form>
 
-      <div class="divider muted small"><span>{$t('login.or')}</span></div>
-
-      <button class="wide" disabled title={$t('common.comingSoon')}>
-        {$t('login.microsoft')} · {$t('common.comingSoon')}
-      </button>
+      {#if microsoftAvailable && !microsoftAccount}
+        <div class="divider muted small"><span>{$t('login.or')}</span></div>
+        <MicrosoftSignIn wide />
+      {/if}
 
       <p class="register muted">
         {$t('login.noAccount')}
@@ -187,19 +199,7 @@
     animation: panel-enter 500ms var(--ease-out);
     margin-block: auto;
     flex-shrink: 0;
-  }
-  .utilities {
-    width: 100%;
-    max-width: 410px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px;
-    margin-bottom: 10px;
-    flex-shrink: 0;
-  }
-  .sound {
-    display: grid;
-    gap: 4px;
+    container-type: inline-size;
   }
   @keyframes panel-enter {
     from {
@@ -241,6 +241,24 @@
     width: 100%;
     padding-top: 10px;
     padding-bottom: 10px;
+  }
+
+  .linked {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    margin-bottom: 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+  .linked :global(svg) {
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .linked p {
+    margin: 4px 0 0;
   }
 
   .divider {
@@ -300,9 +318,6 @@
   @media (max-width: 480px) {
     .panel {
       padding: 24px;
-    }
-    .utilities {
-      gap: 8px;
     }
     .brand {
       margin-bottom: 18px;

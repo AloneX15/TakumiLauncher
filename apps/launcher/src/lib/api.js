@@ -24,6 +24,15 @@ export async function pickFile(name, extensions) {
   return typeof path === 'string' ? path : null;
 }
 
+/**
+ * Files dragged over the window: `handler({ type: 'hover' | 'drop' | 'cancel', paths })`. Resolves to an
+ * unsubscribe function. (The webview's own drag events never see files: Tauri handles them.)
+ */
+export function onFileDrop(handler) {
+  if (!tauri?.window) return Promise.resolve(() => {});
+  return tauri.window.appWindow.onFileDropEvent((e) => handler(e.payload));
+}
+
 export function openExternal(url) {
   return tauri ? tauri.shell.open(url) : window.open(url, '_blank');
 }

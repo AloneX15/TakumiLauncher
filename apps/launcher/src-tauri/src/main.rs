@@ -14,11 +14,14 @@ mod install;
 mod launch;
 mod login_page;
 mod memory;
+mod minecraft_skins;
 mod modpack;
 mod private_instances;
 mod private_runtime;
 mod session;
 mod settings;
+mod skin_image;
+mod skin_library;
 mod skins;
 mod skins_mod;
 mod state;
@@ -109,9 +112,12 @@ fn main() {
             content_commands::import_modpack,
             content_commands::duplicate_instance,
             skins::get_skin,
-            skins::upload_skin,
-            skins::set_skin_model,
-            skins::delete_skin,
+            skins::save_skin,
+            skins::read_skin_file,
+            minecraft_skins::get_minecraft_skin,
+            minecraft_skins::save_minecraft_skin,
+            skin_library::list_saved_skins,
+            skin_library::remove_saved_skin,
             skins_mod::takumi_skins_support,
         ])
         .run(tauri::generate_context!())

@@ -182,7 +182,7 @@
             {#if view === 'accounts'}
               <Accounts />
             {:else if view === 'skins'}
-              <Skins />
+              <Skins on:accounts={() => (view = 'accounts')} />
             {:else if view === 'news'}
               <News />
             {:else if view === 'settings'}

@@ -6,6 +6,7 @@
 //! <root>/assets/{indexes,objects}/       shared game assets
 //! <root>/runtimes/<component>/           Java runtimes
 //! <root>/instances/<uuid>/               per-instance data
+//! <root>/skins/                          gallery of the skins worn from this computer
 //! <root>/{accounts,settings}.json
 //! ```
 

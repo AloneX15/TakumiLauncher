@@ -4298,6 +4298,7 @@ dependencies = [
  "manifest-system",
  "md-5",
  "minecraft-resolver",
+ "png",
  "serde",
  "serde_json",
  "sha2",

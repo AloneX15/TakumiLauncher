@@ -19,6 +19,7 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 zip.workspace = true
 base64 = "0.22"
+png = "0.17"
 md5 = { package = "md-5", version = "0.10" }
 sha2.workspace = true
 hex.workspace = true
