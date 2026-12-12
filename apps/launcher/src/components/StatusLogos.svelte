@@ -1,5 +1,6 @@
 <script>
   import Logo from './Logo.svelte';
+  import MicrosoftLogo from './MicrosoftLogo.svelte';
   import { t } from '../lib/i18n.js';
   import { accounts, checkWeb, settingsView, webStatus } from '../lib/stores.js';
 
@@ -38,12 +39,7 @@
     title={microsoftTitle}
     aria-label={microsoftTitle}
   >
-    <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true">
-      <rect x="0" y="0" width="10" height="10" fill="#f25022" />
-      <rect x="11" y="0" width="10" height="10" fill="#7fba00" />
-      <rect x="0" y="11" width="10" height="10" fill="#00a4ef" />
-      <rect x="11" y="11" width="10" height="10" fill="#ffb900" />
-    </svg>
+    <MicrosoftLogo size={18} />
   </span>
 </div>
 

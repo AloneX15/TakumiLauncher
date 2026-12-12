@@ -116,7 +116,7 @@ Each package is a reusable Rust library:
 - **download-manager**: Parallel downloads, resume, retry
 - **minecraft-resolver**: Version manifests, libraries, assets
 - **manifest-system**: Manifest format, signing, validation
-- **update-engine**: Differential updates, staging, rollback
+- **update-engine**: Launcher self-update: signed release check and install on each system (see UPDATES.md)
 - **instance-manager**: Instance lifecycle, health checks
 - **types**: Shared type definitions
 - **shared-ui**: Reusable UI components (Svelte)

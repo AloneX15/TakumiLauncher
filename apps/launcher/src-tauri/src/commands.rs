@@ -1,14 +1,16 @@
 //! Tauri commands invoked by the frontend.
 //!
 //! Events emitted: `launch-status`, `launch-log`, `launch-exit`,
-//! `auth-done` and `auth-error`.
+//! `auth-verifying`, `auth-done` and `auth-error`.
 
-use crate::accounts::{self, Accounts};
+use crate::accounts::{self, Account, Accounts};
 use crate::install;
 use crate::launch::{self, LaunchSink};
+use crate::login_page;
+use crate::memory;
 use crate::settings::{Settings, MIN_MEMORY_MB};
 use crate::state::AppState;
-use auth_system::{DeviceCode, MicrosoftAuth};
+use auth_system::{AuthResult, DeviceCode, MicrosoftAuth, MinecraftSession};
 use download_manager::DownloadProgress;
 use instance_manager::NewInstance;
 use minecraft_resolver::LoaderVersion;
@@ -250,33 +252,78 @@ pub fn set_active_account(state: AppStateRef<'_>, id: String) -> CmdResult<Accou
     accounts::set_active(&state, &id).map_err(fail)
 }
 
-/// Start the Microsoft device code flow. Returns the code to show the user;
-/// the result arrives later as an `auth-done` or `auth-error` event.
+/// Start the Microsoft sign-in in the player's browser. Returns the Microsoft
+/// page to open; `auth-verifying` follows when the player comes back from it,
+/// and then `auth-done` or `auth-error`.
 #[tauri::command]
-pub async fn start_microsoft_login(app: AppHandle, state: AppStateRef<'_>) -> CmdResult<DeviceCode> {
-    let client_id = crate::settings::microsoft_client_id().ok_or(accounts::missing_client_id())?;
-    let auth = MicrosoftAuth::new(state.http().clone(), client_id);
+pub async fn start_microsoft_login(app: AppHandle, state: AppStateRef<'_>) -> CmdResult<String> {
+    let auth = microsoft_auth(&state)?;
+    let login = auth.start_browser_flow().await.map_err(fail)?;
+    let url = login.url.clone();
+
+    let task_state = state.inner().clone();
+    let task = tauri::async_runtime::spawn(async move {
+        let back = match login.wait().await {
+            Ok(back) => back,
+            Err(error) => {
+                let _ = finish_login(&app, &task_state, Err(error));
+                return;
+            }
+        };
+        let _ = app.emit_all("auth-verifying", ());
+        let (result, tab) = auth.complete_browser_flow(back).await;
+        let result = finish_login(&app, &task_state, result);
+        tab.show(&login_page::render(
+            result.as_ref().map(|account| account.username.as_str()),
+        ))
+        .await;
+        memory::bring_to_front(&app);
+    });
+    replace_login_task(&state, task);
+    Ok(url)
+}
+
+/// Same sign-in with a code typed on Microsoft's page, on this or another
+/// device: for players whose browser cannot come back to the launcher.
+#[tauri::command]
+pub async fn start_microsoft_code_login(app: AppHandle, state: AppStateRef<'_>) -> CmdResult<DeviceCode> {
+    let auth = microsoft_auth(&state)?;
     let code = auth.start_device_flow().await.map_err(fail)?;
 
-    let state = state.inner().clone();
-    let task_state = state.clone();
+    let task_state = state.inner().clone();
     let pending = code.clone();
     let task = tauri::async_runtime::spawn(async move {
-        let state = task_state;
-        let result = match auth.complete_device_flow(&pending).await {
-            Ok(session) => accounts::store_microsoft_session(&state, session).map_err(fail),
-            Err(error) => Err(fail(error)),
-        };
-        let _ = match result {
-            Ok(_) => app.emit_all("auth-done", accounts::current(&state)),
-            Err(error) => app.emit_all("auth-error", error),
-        };
+        let result = auth.complete_device_flow(&pending).await;
+        let _ = finish_login(&app, &task_state, result);
+        memory::bring_to_front(&app);
     });
+    replace_login_task(&state, task);
+    Ok(code)
+}
+
+fn microsoft_auth(state: &AppState) -> CmdResult<MicrosoftAuth> {
+    let client_id = crate::settings::microsoft_client_id().ok_or(accounts::missing_client_id())?;
+    Ok(MicrosoftAuth::new(state.http().clone(), client_id))
+}
+
+/// Only one sign-in at a time: a new one ends the previous.
+fn replace_login_task(state: &AppState, task: tauri::async_runtime::JoinHandle<()>) {
     let previous = state.login_task.lock().unwrap().replace(task);
     if let Some(previous) = previous {
         previous.abort();
     }
-    Ok(code)
+}
+
+/// Save a finished sign-in and tell the UI.
+fn finish_login(app: &AppHandle, state: &AppState, result: AuthResult<MinecraftSession>) -> CmdResult<Account> {
+    let result = result
+        .map_err(fail)
+        .and_then(|session| accounts::store_microsoft_session(state, session).map_err(fail));
+    let _ = match &result {
+        Ok(_) => app.emit_all("auth-done", accounts::current(state)),
+        Err(error) => app.emit_all("auth-error", error),
+    };
+    result
 }
 
 #[tauri::command]

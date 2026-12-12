@@ -6,6 +6,7 @@
   import ThemeSelector from '../components/ThemeSelector.svelte';
   import LanguageSelector from '../components/LanguageSelector.svelte';
   import LegalNotice from '../components/LegalNotice.svelte';
+  import { checkNow } from '../lib/updates.js';
 
   // Edit a copy; the store only changes once the backend has saved it.
   let draft = { ...$settingsView.settings, java_path: $settingsView.settings.java_path ?? '' };
@@ -52,6 +53,13 @@
       draft = { ...saved.settings, java_path: saved.settings.java_path ?? '' };
       toast($t('settings.saved'), 'success');
     }
+  }
+
+  let checking = false;
+  async function checkUpdates() {
+    checking = true;
+    await checkNow();
+    checking = false;
   }
 </script>
 
@@ -225,7 +233,15 @@
 <section class="card about">
   <h2>{$t('legal.about')}</h2>
   <div class="small"><LegalNotice /></div>
-  {#if $appInfo}<p class="muted small version">Takumi Launcher v{$appInfo.version}</p>{/if}
+  {#if $appInfo}
+    <div class="row version">
+      <span class="muted small">Takumi Launcher v{$appInfo.version}</span>
+      <div class="spacer" />
+      <button disabled={checking} on:click={checkUpdates}>
+        {checking ? $t('update.checking') : $t('update.check')}
+      </button>
+    </div>
+  {/if}
 </section>
 
 <style>

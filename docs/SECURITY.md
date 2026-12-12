@@ -101,6 +101,12 @@ Verify all file hashes
 Atomic apply (atomic file ops or backup/restore)
 ```
 
+#### Launcher Updates
+
+The launcher only installs an update whose version and SHA-256 are signed with the release key (Ed25519, public key
+built in). Neither the website nor the file host can replace the installer or pass an old version off as new. See
+[UPDATES.md](UPDATES.md).
+
 ## Implementation Details
 
 ### Secure Token Storage

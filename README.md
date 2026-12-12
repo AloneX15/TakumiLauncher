@@ -26,16 +26,15 @@ The desktop launcher is functional:
 - Duplicate instances with their worlds and mods
 - Parallel, SHA-1 verified downloads of client, libraries and assets with progress
 - Automatic Java: the exact runtime each version needs is installed from Mojang's distribution
-- Microsoft accounts (device code flow, refresh token kept in the OS credential store), which take priority, and one
-  offline profile that is always the Takumi account's username (with the vanilla offline-mode UUID); players cannot
+- Microsoft accounts (sign-in in the player's browser, or with a code; refresh token kept in the OS credential store; also from the start screen, before the Takumi sign-in), which take priority,
+  and one offline profile that is always the Takumi account's username (with the vanilla offline-mode UUID); players cannot
   make up offline names (`apps/launcher/src-tauri/src/accounts.rs`)
 - Live game console, stop/cancel, per-instance folder access
-- Mandatory **Takumi account** sign-in, a news tab and a new-version notice, all served by the
+- Mandatory **Takumi account** sign-in, a news tab and automatic launcher updates, all served by the
   [TakumiWeb](https://github.com/AloneX15/TakumiWeb) website (see below)
 
-Not implemented yet: CurseForge modpacks (their API requires a key), launcher self-update, code signing, the content
-API (`apps/api` only serves health/info), Microsoft sign-in on the start screen (the button is a placeholder), and the
-TakumiLabs manifest / differential update pipeline (`manifest-system`, `update-engine` only define types).
+Not implemented yet: CurseForge modpacks (their API requires a key), code signing, the content
+API (`apps/api` only serves health/info), and differential updates of instances.
 
 ## 🌐 Takumi account and website
 
@@ -53,8 +52,10 @@ The launcher is tied to **takumilabs.org**, whose code lives in
   app (or a recovery code) and signs in again with `code`. The password stays in memory only until the code is accepted
   or the user goes back. Code: `LoginOutcome` in `session.rs` and `apps/launcher/src/views/Login.svelte`.
 - **News**: the *Noticias* tab lists the posts published on the website (`GET /api/news`).
-- **Updates**: on start the launcher asks `GET /api/releases/latest` and shows a "Nueva versión" notice when the
-  website has a newer version.
+- **Updates**: on start (and when the window comes back, at most every 30 minutes) the launcher asks
+  `GET /api/releases/latest`. When the website has a newer version it asks the player to update, downloads the
+  installer, checks its Ed25519 signature, installs it and opens again. Design, keys and tests:
+  [docs/UPDATES.md](docs/UPDATES.md).
 - **Server URL**: development builds use `http://localhost:5173`, the `pnpm dev` server of TakumiWeb. Set
   `TAKUMI_WEB_URL` when starting the launcher to use another server. Release builds get the public URL baked in at
   compile time (`TAKUMI_WEB_URL` in `release.yml`, default `https://takumilabs.org`). Only `https` URLs are used
@@ -67,8 +68,8 @@ universal macOS `.dmg` (Intel and Apple Silicon) and a Linux AppImage and `.deb`
 is code-signed yet: Windows SmartScreen and macOS Gatekeeper warn the first time (the downloads page explains how to
 open them). Once the `release` environment is approved it creates the GitHub release with every file (the tag message
 becomes the notes; tags with `-` are pre-releases and go to the beta channel) and registers it on the website so it
-appears in Downloads and triggers the update notice, which opens each system's own download. Pull requests that change
-the workflow run the builds only.
+appears in Downloads and every installed launcher offers to update itself to it. Pull requests that change the workflow
+run the builds only.
 
 ```bash
 # bump the version in Cargo.toml ([workspace.package]) and apps/launcher/src-tauri/tauri.conf.json first
@@ -79,7 +80,8 @@ git push origin v0.2.0
 
 Repository secrets needed for the website step: `TAKUMI_WEB_URL` (`https://takumilabs.org`) and
 `TAKUMI_RELEASE_TOKEN` (same value as `RELEASE_API_TOKEN` on the web server). Without them only the GitHub release
-is created.
+is created. The `release` environment also needs `TAKUMI_UPDATE_KEY`, the private key that signs updates; without it
+nothing is published.
 
 The job runs in the GitHub environment `release`: add required reviewers to it (*Settings → Environments*) so a pushed
 tag waits for approval before anything is published. Every action is pinned to a commit SHA. A published version
@@ -175,11 +177,22 @@ Microsoft requires every launcher to use its own Azure application:
 
 1. Register an app in the [Azure Portal](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade)
    with account type **Personal Microsoft accounts only**.
-2. Under *Authentication*, enable **Allow public client flows**.
+2. Under *Authentication*, add the platform **Mobile and desktop applications** with the redirect URI
+   `http://localhost` (sign-in in the browser; Microsoft ignores the port) and enable **Allow public client flows**
+   (sign-in with a code).
 3. Request access to the Minecraft API for that app id from Mojang
    (<https://aka.ms/mce-reviewappid>); new app ids are rejected until approved.
-4. Provide the application (client) id in **Ajustes → Inicio de sesión con Microsoft**, or via
-   the `TAKUMI_MS_CLIENT_ID` environment variable (also read at build time to bake it into a release).
+4. Provide the application (client) id through the `TAKUMI_MS_CLIENT_ID` environment variable. It is read at run
+   time (development) and at build time; release builds get it from the `TAKUMI_MS_CLIENT_ID` repository secret
+   (`.github/workflows/release.yml`). Players never configure it.
+
+The button opens Microsoft's page in the player's own browser (authorization code flow with PKCE, see
+`packages/auth-system/src/browser.rs`), so the launcher never sees the password. Microsoft sends the browser back to a
+one-off address on the same machine, where the launcher shows the outcome (`login_page.rs`). "Use a code" is the
+fallback for browsers that cannot come back.
+
+Every sign-in and session refresh checks that the account owns Minecraft: Java Edition (bought or through Xbox Game
+Pass) with `/entitlements/mcstore`; a Minecraft profile alone is not enough, because it outlives an expired Game Pass.
 
 ## 📁 Project Structure
 
@@ -194,7 +207,7 @@ takumi-launcher/
 │   ├── download-manager/      # Download engine
 │   ├── auth-system/           # Authentication (Microsoft + TakumiLabs)
 │   ├── manifest-system/       # Manifest handling
-│   ├── update-engine/         # Update & delta logic
+│   ├── update-engine/         # Launcher self-update (signature check, install)
 │   ├── instance-manager/      # Instance management
 │   ├── types/                 # Shared types
 │   ├── shared-ui/             # UI components
@@ -245,6 +258,7 @@ cargo tauri build
 ## 📚 Documentation
 
 - [UI experience](docs/UI_EXPERIENCE.md) - Visual improvements, motion, sound preferences and validation (Spanish)
+- [Launcher updates](docs/UPDATES.md) - Self-update, signing key and releases
 - [Architecture](docs/ARCHITECTURE.md) - System design and components
 - [API](docs/API.md) - Backend API specification
 - [Manifest System](docs/MANIFEST.md) - Instance manifest format

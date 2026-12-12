@@ -4,9 +4,11 @@
   import { t } from '../lib/i18n.js';
 
   export let title;
+  /** False while something that must not be interrupted is running. */
+  export let closable = true;
 
   const dispatch = createEventDispatcher();
-  const close = () => dispatch('close');
+  const close = () => closable && dispatch('close');
   // Keep the overlay relative to the viewport, outside animated/query containers.
   function portal(node) {
     document.body.appendChild(node);
@@ -70,7 +72,9 @@
   >
     <header>
       <h2>{title}</h2>
-      <button class="ghost close" data-sound="off" on:click={close} aria-label={$t('common.close')}>✕</button>
+      {#if closable}
+        <button class="ghost close" data-sound="off" on:click={close} aria-label={$t('common.close')}>✕</button>
+      {/if}
     </header>
     <div class="body">
       <slot />

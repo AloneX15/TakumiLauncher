@@ -51,7 +51,7 @@ pub fn web_url() -> String {
 }
 
 /// `https://…`, or `http://` to localhost / 127.0.0.1 / [::1] only.
-fn is_secure_web_url(url: &str) -> bool {
+pub(crate) fn is_secure_web_url(url: &str) -> bool {
     let Ok(parsed) = reqwest::Url::parse(url) else {
         return false;
     };
@@ -402,97 +402,6 @@ pub async fn get_news(state: AppStateRef<'_>) -> CmdResult<Vec<NewsItem>> {
     Ok(body.posts)
 }
 
-// ---------------------------------------------------------- updates
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct LauncherUpdate {
-    pub version: String,
-    pub notes: String,
-    /// What the update notice opens: the download for this system (see `for_system`).
-    pub download_url: String,
-    pub page_url: String,
-    /// Every file of the release (`GET /api/releases/latest`); not sent to the UI.
-    #[serde(default, skip_serializing)]
-    assets: Vec<UpdateAsset>,
-}
-
-#[derive(Debug, Deserialize)]
-struct UpdateAsset {
-    platform: String,
-    download_url: String,
-}
-
-impl LauncherUpdate {
-    /// Points `download_url` at this system's download. The top-level `download_url` is the Windows installer;
-    /// macOS gets its `.dmg` from `assets`; Linux (AppImage or .deb, the user knows which one they use) and any
-    /// system without its own file get the downloads page.
-    fn for_system(mut self, os: &str) -> Self {
-        let platform = match os {
-            "windows" => return self,
-            "macos" => "macos",
-            _ => "",
-        };
-        self.download_url = self
-            .assets
-            .iter()
-            .find(|asset| !platform.is_empty() && asset.platform == platform)
-            .map(|asset| asset.download_url.clone())
-            .unwrap_or_else(|| self.page_url.clone());
-        self
-    }
-}
-
-/// The latest published release when it is newer than this build. Network
-/// failures are silent (`None`): the notice is not worth an error toast.
-#[tauri::command]
-pub async fn check_launcher_update(state: AppStateRef<'_>) -> CmdResult<Option<LauncherUpdate>> {
-    let response = state
-        .http()
-        .get(endpoint("/api/releases/latest"))
-        .timeout(TIMEOUT)
-        .send()
-        .await;
-    let Ok(response) = response else { return Ok(None) };
-    if !response.status().is_success() {
-        return Ok(None);
-    }
-    let Ok(latest) = response.json::<LauncherUpdate>().await else {
-        return Ok(None);
-    };
-    Ok(is_newer(&latest.version, env!("CARGO_PKG_VERSION")).then(|| latest.for_system(std::env::consts::OS)))
-}
-
-/// Semver-style "a > b" (pre-releases sort before their release).
-pub fn is_newer(a: &str, b: &str) -> bool {
-    parse_version(a) > parse_version(b)
-}
-
-fn parse_version(value: &str) -> ([u64; 3], (bool, Vec<PreField>)) {
-    let value = value.trim().trim_start_matches('v');
-    let (core, pre) = value.split_once('-').unwrap_or((value, ""));
-    let mut numbers = [0; 3];
-    for (slot, part) in numbers.iter_mut().zip(core.split('.')) {
-        *slot = part.parse().unwrap_or(0);
-    }
-    // `true` for a final release so it sorts after any pre-release of the same core.
-    let fields = pre.split('.').filter(|p| !p.is_empty()).map(PreField::parse).collect();
-    (numbers, (pre.is_empty(), fields))
-}
-
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum PreField {
-    Number(u64),
-    Text(String),
-}
-
-impl PreField {
-    fn parse(part: &str) -> Self {
-        part.parse()
-            .map(Self::Number)
-            .unwrap_or_else(|_| Self::Text(part.to_string()))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,38 +417,6 @@ mod tests {
         assert!(!is_secure_web_url("ftp://takumilabs.org"));
         assert!(!is_secure_web_url("takumilabs.org"));
         assert!(!is_secure_web_url(""));
-    }
-
-    #[test]
-    fn update_link_for_each_system() {
-        let latest = r#"{"version":"0.1.1","notes":"","download_url":"https://w/setup","page_url":"https://w/descargas",
-            "sha256":"x","file_size":1,"assets":[
-              {"platform":"windows","kind":"setup","download_url":"https://w/setup","file_name":"a","file_size":1,"sha256":"x"},
-              {"platform":"macos","kind":"dmg","download_url":"https://w/dmg"},
-              {"platform":"linux","kind":"appimage","download_url":"https://w/appimage"},
-              {"platform":"linux","kind":"deb","download_url":"https://w/deb"}]}"#;
-        let parse = |json: &str| serde_json::from_str::<LauncherUpdate>(json).unwrap();
-        assert_eq!(parse(latest).for_system("windows").download_url, "https://w/setup");
-        assert_eq!(parse(latest).for_system("macos").download_url, "https://w/dmg");
-        // AppImage or .deb: the user picks on the downloads page.
-        assert_eq!(parse(latest).for_system("linux").download_url, "https://w/descargas");
-        // A release without a macOS file, from a website that does not send `assets` yet.
-        let old = r#"{"version":"0.1.0","notes":"","download_url":"https://w/setup","page_url":"https://w/descargas"}"#;
-        assert_eq!(parse(old).for_system("macos").download_url, "https://w/descargas");
-        assert_eq!(parse(old).for_system("windows").download_url, "https://w/setup");
-        // The UI never receives the file list.
-        assert!(serde_json::to_value(parse(latest)).unwrap().get("assets").is_none());
-    }
-
-    #[test]
-    fn version_ordering() {
-        assert!(is_newer("0.2.0", "0.1.0"));
-        assert!(is_newer("0.10.0", "0.9.9"));
-        assert!(is_newer("v1.0.0", "0.9.0"));
-        assert!(!is_newer("0.1.0", "0.1.0"));
-        assert!(!is_newer("0.1.0-beta.1", "0.1.0"));
-        assert!(is_newer("0.1.0", "0.1.0-beta.1"));
-        assert!(is_newer("0.1.0-beta.10", "0.1.0-beta.2"));
     }
 
     #[test]

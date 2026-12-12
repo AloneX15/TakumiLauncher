@@ -261,14 +261,17 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 name = "auth-system"
 version = "0.1.1"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "keyring",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 1.0.69",
  "tokio",
  "types",
+ "uuid",
 ]
 
 [[package]]
@@ -4295,6 +4298,7 @@ dependencies = [
  "manifest-system",
  "md-5",
  "minecraft-resolver",
+ "png",
  "serde",
  "serde_json",
  "sha2",
@@ -4304,6 +4308,7 @@ dependencies = [
  "tokio",
  "tracing",
  "types",
+ "update-engine",
  "uuid",
  "webview2-com",
  "windows 0.39.0",
@@ -5071,14 +5076,12 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 name = "update-engine"
 version = "0.1.1"
 dependencies = [
- "anyhow",
- "hex",
+ "base64 0.22.1",
+ "ring",
  "serde",
  "serde_json",
- "sha2",
  "thiserror 1.0.69",
- "tokio",
- "tracing",
+ "types",
 ]
 
 [[package]]

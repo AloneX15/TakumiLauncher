@@ -6,6 +6,8 @@
 //! <root>/assets/{indexes,objects}/       shared game assets
 //! <root>/runtimes/<component>/           Java runtimes
 //! <root>/instances/<uuid>/               per-instance data
+//! <root>/updates/                        launcher installer being applied
+//! <root>/skins/                          gallery of the skins worn from this computer
 //! <root>/{accounts,settings}.json
 //! ```
 
@@ -36,6 +38,8 @@ pub struct AppState {
     pub login_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// Game console of every instance launched in this session.
     pub logs: crate::game_logs::GameLogs,
+    /// Newer launcher version found by the last check, when this copy can install it.
+    pub update: Mutex<Option<crate::updates::ReadyUpdate>>,
 }
 
 impl AppState {
@@ -50,6 +54,7 @@ impl AppState {
             sessions: Mutex::new(HashMap::new()),
             login_task: Mutex::new(None),
             logs: Default::default(),
+            update: Mutex::new(None),
             root,
         })
     }

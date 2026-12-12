@@ -12,17 +12,22 @@ mod game_logs;
 mod gpu_preference;
 mod install;
 mod launch;
+mod login_page;
 mod memory;
+mod minecraft_skins;
 mod modpack;
 mod private_instances;
 mod private_runtime;
 mod session;
 mod settings;
+mod skin_image;
+mod skin_library;
 mod skins;
 mod skins_mod;
 mod state;
 mod system_info;
 mod tuning;
+mod updates;
 mod web_connection;
 
 #[cfg(test)]
@@ -72,6 +77,7 @@ fn main() {
             commands::remove_account,
             commands::set_active_account,
             commands::start_microsoft_login,
+            commands::start_microsoft_code_login,
             commands::cancel_microsoft_login,
             commands::get_settings,
             commands::save_settings,
@@ -92,7 +98,8 @@ fn main() {
             session::takumi_login,
             session::takumi_logout,
             session::get_news,
-            session::check_launcher_update,
+            updates::check_launcher_update,
+            updates::install_launcher_update,
             web_connection::check_web_connection,
             content_commands::search_content,
             content_commands::list_content,
@@ -107,9 +114,12 @@ fn main() {
             content_commands::import_modpack,
             content_commands::duplicate_instance,
             skins::get_skin,
-            skins::upload_skin,
-            skins::set_skin_model,
-            skins::delete_skin,
+            skins::save_skin,
+            skins::read_skin_file,
+            minecraft_skins::get_minecraft_skin,
+            minecraft_skins::save_minecraft_skin,
+            skin_library::list_saved_skins,
+            skin_library::remove_saved_skin,
             skins_mod::takumi_skins_support,
         ])
         .run(tauri::generate_context!())

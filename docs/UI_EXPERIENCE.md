@@ -8,7 +8,7 @@ La interfaz conserva el logotipo, el acento carmesí, las tarjetas y los detalle
 - Pantalla de instancias con contador, bloque de bienvenida y una ilustración geométrica de un cubo realizada con SVG y CSS.
 - Tarjetas con degradados discretos, sombras, bordes reactivos y separación entre información y acciones.
 - Estado de biblioteca vacía con icono y acceso a la creación de la primera instancia.
-- Pantalla de inicio de sesión con acento superior carmesí, mayor profundidad y control de sonido.
+- Pantalla de inicio de sesión con acento superior carmesí y mayor profundidad. No tiene selectores de tema, idioma ni sonido: hasta que el jugador los cambie en Ajustes, siguen al sistema (tema e idioma) o su valor inicial (sonido).
 - Modales con fondo desenfocado y entrada animada.
 - Tipografía, espaciado y estados de foco más definidos.
 - Distribuciones para ventanas estrechas, tabletas y escritorio. La ventana nativa permite reducirse hasta 360 × 480; su tamaño inicial sigue siendo 1120 × 720.
@@ -26,7 +26,7 @@ El tema oscuro mantiene las variables originales de color en `app.css`, entre el
 
 ## Temas y distribución adaptable
 
-**Claro**, **Oscuro** y **Sistema** están disponibles en la pantalla de acceso, la barra lateral y **Ajustes → Apariencia**. En ventanas de hasta 760 px, el selector de la barra lateral aparece en **Más opciones**. El control indica la selección mediante `aria-pressed` y permite usar Tab y las teclas de activación habituales.
+**Claro**, **Oscuro** y **Sistema** están disponibles en **Ajustes → Apariencia**. El control indica la selección mediante `aria-pressed` y permite usar Tab y las teclas de activación habituales.
 
 El valor inicial es **Sistema**. Se resuelve con `prefers-color-scheme` antes de construir la aplicación y se actualiza cuando cambia el tema del dispositivo. Los modos explícitos permanecen estables ante esos cambios. La preferencia `theme` se guarda en `takumi-experience`, junto con sonido, volumen y movimiento; no requiere **Guardar cambios**. Se conservan las preferencias anteriores y los valores inválidos vuelven a Sistema. Si el almacenamiento está bloqueado, la selección funciona durante la sesión.
 
@@ -72,7 +72,7 @@ El contexto de audio se crea al interactuar. Si la API no está disponible o fal
 
 | Preferencia | Valor inicial | Control |
 | --- | --- | --- |
-| Sonido | Activado | Pantalla de acceso, barra lateral y Ajustes |
+| Sonido | Activado | Ajustes |
 | Volumen | 35 % | Ajustes; rango de 0 a 100 en pasos de 5 |
 | Reducir animaciones | Desactivado | Ajustes; la preferencia del sistema también se aplica |
 
@@ -103,12 +103,11 @@ Rutas relativas a `apps/launcher/src`:
 | --- | --- |
 | `lib/experience.js` — nuevo | Store de preferencias, persistencia, síntesis de audio y ciclo de vida del listener |
 | `components/Icon.svelte` — nuevo | Iconos SVG reutilizables sin dependencias externas |
-| `components/SoundToggle.svelte` — nuevo | Control de silencio con estado accesible mediante `aria-pressed` |
 | `App.svelte` | Inicialización y limpieza de efectos, navegación con `aria-current`, entrada de vistas y notificaciones con región viva |
 | `app.css` | Acabado visual compartido, foco visible y política global de movimiento reducido |
 | `components/Modal.svelte` | Desenfoque del fondo y animación de entrada |
 | `views/Instances.svelte` | Bienvenida, contador, ilustración, tarjetas y distribución adaptable |
-| `views/Login.svelte` | Presentación de acceso y control de sonido |
+| `views/Login.svelte` | Presentación de acceso y aviso legal; sin selectores de tema, idioma ni sonido |
 | `views/Settings.svelte` | Controles de sonido, volumen y movimiento |
 | `components/NewInstanceModal.svelte`, `components/InstanceSettingsModal.svelte` | Cancelación sin duplicar el clic genérico y el sonido de cierre |
 | `views/Console.svelte`, `views/Content.svelte` | Sonido de cierre en los botones Volver |

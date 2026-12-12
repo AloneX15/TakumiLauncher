@@ -18,15 +18,16 @@ export const settingsView = writable(null);
 export const appInfo = writable(null);
 /** Signed-in Takumi account: `{ username, email, role }` or null. */
 export const session = writable(null);
-/** Newer launcher release: `{ version, notes, download_url, page_url }` or null. */
-export const launcherUpdate = writable(null);
 /** Instance id -> `{ stage, progress }` while preparing or running. */
 export const launches = writable({});
 /** Instance id -> array of console lines. */
 export const logs = writable({});
 export const toasts = writable([]);
-/** Pending Microsoft sign-in: `{ user_code, verification_uri }` or null. */
-export const deviceCode = writable(null);
+/**
+ * Pending Microsoft sign-in, or null: `{ url, verifying }` in the browser (`verifying` once the player is
+ * back from Microsoft's page), or `{ user_code, verification_uri }` with a code.
+ */
+export const microsoftLogin = writable(null);
 
 let toastId = 0;
 export function toast(message, kind = 'info') {
@@ -241,10 +242,14 @@ export async function init() {
       }
       refreshInstances();
     }),
+    listen('auth-verifying', () => {
+      microsoftLogin.update((login) => login && { ...login, verifying: true });
+    }),
     listen('auth-done', (updated) => {
-      deviceCode.set(null);
+      microsoftLogin.set(null);
       accounts.set(updated);
-      toast(tr('toast.signedIn'), 'success');
+      // On the start screen the sign-in card already says so, and the player is not in yet.
+      if (get(session)) toast(tr('toast.signedIn'), 'success');
     }),
     // The session is shown from cache at start-up and checked in the background.
     listen('session-changed', (updated) => {
@@ -256,7 +261,7 @@ export async function init() {
       toast(tr('toast.sessionEnded'), 'error');
     }),
     listen('auth-error', (error) => {
-      deviceCode.set(null);
+      microsoftLogin.set(null);
       toast(error, 'error');
     }),
   ]);
@@ -276,10 +281,6 @@ export async function init() {
   if (!settings?.settings.language) invoke('set_language', { language }).catch(() => {});
   if (info) appInfo.set(info);
   session.set(current ?? null);
-  // Not awaited: the update notice must never delay startup.
-  invoke('check_launcher_update')
-    .then((update) => launcherUpdate.set(update ?? null))
-    .catch(() => {});
   if (accountList) accounts.set(accountList);
   if (settings) settingsView.set(settings);
   // Survives a frontend reload while a game is still running.

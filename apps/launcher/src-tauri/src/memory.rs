@@ -54,6 +54,11 @@ pub fn games_finished(app: &AppHandle) {
     if !MINIMIZED_FOR_GAME.swap(false, Ordering::Relaxed) {
         return;
     }
+    bring_to_front(app);
+}
+
+/// Show the launcher again, resuming its UI if it was minimized.
+pub fn bring_to_front(app: &AppHandle) {
     if let Some(window) = main_window(app) {
         if window.is_minimized().unwrap_or(false) {
             let _ = window.unminimize();
