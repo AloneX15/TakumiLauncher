@@ -27,6 +27,7 @@ mod skins_mod;
 mod state;
 mod system_info;
 mod tuning;
+mod updates;
 mod web_connection;
 
 #[cfg(test)]
@@ -97,7 +98,8 @@ fn main() {
             session::takumi_login,
             session::takumi_logout,
             session::get_news,
-            session::check_launcher_update,
+            updates::check_launcher_update,
+            updates::install_launcher_update,
             web_connection::check_web_connection,
             content_commands::search_content,
             content_commands::list_content,

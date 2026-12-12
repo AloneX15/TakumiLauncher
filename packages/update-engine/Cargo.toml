@@ -9,11 +9,10 @@ license.workspace = true
 path = "src/lib.rs"
 
 [dependencies]
-tokio = { workspace = true }
+types.workspace = true
 serde = { workspace = true }
 serde_json.workspace = true
-tracing.workspace = true
 thiserror.workspace = true
-anyhow.workspace = true
-sha2.workspace = true
-hex.workspace = true
+# Ed25519 verification; already in the dependency tree through rustls (same as manifest-system).
+ring = "0.17"
+base64 = "0.22"

@@ -7,7 +7,6 @@
     attempt,
     init,
     instances,
-    launcherUpdate,
     session,
     toasts,
     dismissToast,
@@ -23,7 +22,9 @@
   import News from './views/News.svelte';
   import Icon from './components/Icon.svelte';
   import StatusLogos from './components/StatusLogos.svelte';
+  import UpdateModal from './components/UpdateModal.svelte';
   import { mountExperience } from './lib/experience.js';
+  import { launcherUpdate, openUpdate, startUpdates, updateOpen } from './lib/updates.js';
   import { locale, t } from './lib/i18n.js';
 
   // Accounts has no tab: the account button at the bottom of the sidebar opens it. Theme, language and sound
@@ -63,6 +64,7 @@
     const cleanup = mountExperience();
     void init().then(() => {
       ready = true;
+      void startUpdates();
     });
     return cleanup;
   });
@@ -117,9 +119,9 @@
 
       <div id="sidebar-options" class="sidebar-footer" class:expanded={mobileOptions}>
         {#if $launcherUpdate}
-          <button class="update" on:click={() => openExternal($launcherUpdate.download_url)}>
+          <button class="update" on:click={openUpdate}>
             <span class="update-title">{$t('app.newVersion', { version: $launcherUpdate.version })}</span>
-            <span class="small">{$t('app.downloadFromWeb')}</span>
+            <span class="small">{$t('app.updateNow')}</span>
           </button>
         {/if}
 
@@ -205,6 +207,10 @@
       {/if}
     </main>
   </div>
+{/if}
+
+{#if $updateOpen && $launcherUpdate}
+  <UpdateModal />
 {/if}
 
 <div class="toasts" aria-live="polite" aria-relevant="additions">

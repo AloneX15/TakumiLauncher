@@ -32,6 +32,7 @@ minecraft-resolver.workspace = true
 instance-manager.workspace = true
 manifest-system.workspace = true
 telemetry.workspace = true
+update-engine.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # Same versions Tauri's WebView (wry 0.24) uses: suspend the WebView while minimized.

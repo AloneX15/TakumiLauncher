@@ -30,12 +30,11 @@ The desktop launcher is functional:
   and one offline profile that is always the Takumi account's username (with the vanilla offline-mode UUID); players cannot
   make up offline names (`apps/launcher/src-tauri/src/accounts.rs`)
 - Live game console, stop/cancel, per-instance folder access
-- Mandatory **Takumi account** sign-in, a news tab and a new-version notice, all served by the
+- Mandatory **Takumi account** sign-in, a news tab and automatic launcher updates, all served by the
   [TakumiWeb](https://github.com/AloneX15/TakumiWeb) website (see below)
 
-Not implemented yet: CurseForge modpacks (their API requires a key), launcher self-update, code signing, the content
-API (`apps/api` only serves health/info), and the
-TakumiLabs manifest / differential update pipeline (`manifest-system`, `update-engine` only define types).
+Not implemented yet: CurseForge modpacks (their API requires a key), code signing, the content
+API (`apps/api` only serves health/info), and differential updates of instances.
 
 ## 🌐 Takumi account and website
 
@@ -53,8 +52,10 @@ The launcher is tied to **takumilabs.org**, whose code lives in
   app (or a recovery code) and signs in again with `code`. The password stays in memory only until the code is accepted
   or the user goes back. Code: `LoginOutcome` in `session.rs` and `apps/launcher/src/views/Login.svelte`.
 - **News**: the *Noticias* tab lists the posts published on the website (`GET /api/news`).
-- **Updates**: on start the launcher asks `GET /api/releases/latest` and shows a "Nueva versión" notice when the
-  website has a newer version.
+- **Updates**: on start (and when the window comes back, at most every 30 minutes) the launcher asks
+  `GET /api/releases/latest`. When the website has a newer version it asks the player to update, downloads the
+  installer, checks its Ed25519 signature, installs it and opens again. Design, keys and tests:
+  [docs/UPDATES.md](docs/UPDATES.md).
 - **Server URL**: development builds use `http://localhost:5173`, the `pnpm dev` server of TakumiWeb. Set
   `TAKUMI_WEB_URL` when starting the launcher to use another server. Release builds get the public URL baked in at
   compile time (`TAKUMI_WEB_URL` in `release.yml`, default `https://takumilabs.org`). Only `https` URLs are used
@@ -67,8 +68,8 @@ universal macOS `.dmg` (Intel and Apple Silicon) and a Linux AppImage and `.deb`
 is code-signed yet: Windows SmartScreen and macOS Gatekeeper warn the first time (the downloads page explains how to
 open them). Once the `release` environment is approved it creates the GitHub release with every file (the tag message
 becomes the notes; tags with `-` are pre-releases and go to the beta channel) and registers it on the website so it
-appears in Downloads and triggers the update notice, which opens each system's own download. Pull requests that change
-the workflow run the builds only.
+appears in Downloads and every installed launcher offers to update itself to it. Pull requests that change the workflow
+run the builds only.
 
 ```bash
 # bump the version in Cargo.toml ([workspace.package]) and apps/launcher/src-tauri/tauri.conf.json first
@@ -79,7 +80,8 @@ git push origin v0.2.0
 
 Repository secrets needed for the website step: `TAKUMI_WEB_URL` (`https://takumilabs.org`) and
 `TAKUMI_RELEASE_TOKEN` (same value as `RELEASE_API_TOKEN` on the web server). Without them only the GitHub release
-is created.
+is created. The `release` environment also needs `TAKUMI_UPDATE_KEY`, the private key that signs updates; without it
+nothing is published.
 
 The job runs in the GitHub environment `release`: add required reviewers to it (*Settings → Environments*) so a pushed
 tag waits for approval before anything is published. Every action is pinned to a commit SHA. A published version
@@ -205,7 +207,7 @@ takumi-launcher/
 │   ├── download-manager/      # Download engine
 │   ├── auth-system/           # Authentication (Microsoft + TakumiLabs)
 │   ├── manifest-system/       # Manifest handling
-│   ├── update-engine/         # Update & delta logic
+│   ├── update-engine/         # Launcher self-update (signature check, install)
 │   ├── instance-manager/      # Instance management
 │   ├── types/                 # Shared types
 │   ├── shared-ui/             # UI components
@@ -256,6 +258,7 @@ cargo tauri build
 ## 📚 Documentation
 
 - [UI experience](docs/UI_EXPERIENCE.md) - Visual improvements, motion, sound preferences and validation (Spanish)
+- [Launcher updates](docs/UPDATES.md) - Self-update, signing key and releases
 - [Architecture](docs/ARCHITECTURE.md) - System design and components
 - [API](docs/API.md) - Backend API specification
 - [Manifest System](docs/MANIFEST.md) - Instance manifest format

@@ -18,8 +18,6 @@ export const settingsView = writable(null);
 export const appInfo = writable(null);
 /** Signed-in Takumi account: `{ username, email, role }` or null. */
 export const session = writable(null);
-/** Newer launcher release: `{ version, notes, download_url, page_url }` or null. */
-export const launcherUpdate = writable(null);
 /** Instance id -> `{ stage, progress }` while preparing or running. */
 export const launches = writable({});
 /** Instance id -> array of console lines. */
@@ -283,10 +281,6 @@ export async function init() {
   if (!settings?.settings.language) invoke('set_language', { language }).catch(() => {});
   if (info) appInfo.set(info);
   session.set(current ?? null);
-  // Not awaited: the update notice must never delay startup.
-  invoke('check_launcher_update')
-    .then((update) => launcherUpdate.set(update ?? null))
-    .catch(() => {});
   if (accountList) accounts.set(accountList);
   if (settings) settingsView.set(settings);
   // Survives a frontend reload while a game is still running.

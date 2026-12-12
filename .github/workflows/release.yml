@@ -7,7 +7,7 @@ name: Release
 # Builds, in parallel: Windows (NSIS installer .exe), macOS (universal .dmg for Intel and Apple Silicon) and Linux
 # (AppImage and .deb, on Ubuntu 22.04 so they also run on older distributions). None of them is code-signed yet.
 # Once every build has passed and the `release` environment is approved, the publish job creates the GitHub release
-# with all the files and registers it on the website.
+# with all the files and registers it on the website: from then on every installed launcher offers the update.
 #
 # Pull requests that change this file only run the builds (nothing is published), to try them before tagging.
 #
@@ -16,6 +16,9 @@ name: Release
 #   TAKUMI_RELEASE_TOKEN  same value as RELEASE_API_TOKEN on the web server
 #   TAKUMI_MANIFEST_PUBKEY  public key of MANIFEST_SIGNING_KEY (GET /api/launcher/manifest-key)
 # Without them the GitHub release is still created; only the website step is skipped.
+#
+# Secret of the `release` environment, required:
+#   TAKUMI_UPDATE_KEY     private key that signs the installers launchers update themselves with (docs/UPDATES.md)
 
 on:
   push:
@@ -161,6 +164,13 @@ jobs:
               exit 1
             fi
           done
+
+      # takumi-update.json: what installed launchers check before updating themselves. Before anything is published,
+      # so a missing or wrong key stops the release.
+      - name: Sign the update
+        env:
+          TAKUMI_UPDATE_KEY: ${{ secrets.TAKUMI_UPDATE_KEY }}
+        run: node scripts/sign-update.mjs "${TAG#v}" dist
 
       - name: Create GitHub release
         env:
