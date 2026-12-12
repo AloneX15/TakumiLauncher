@@ -176,7 +176,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes=$(git tag -l --format='%(contents)' "$TAG")
+          # actions/checkout replaces the annotated tag with its commit, whose message is not the release notes:
+          # bring the real tag back. A tag without a message of its own gets the notes GitHub generates.
+          git fetch --force --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+          notes=""
+          if [ "$(git cat-file -t "refs/tags/$TAG")" = tag ]; then
+            notes=$(git tag -l --format='%(contents)' "$TAG")
+          fi
           prerelease=""
           if [[ "$TAG" == *-* ]]; then prerelease="--prerelease"; fi
           if [ -n "$notes" ]; then
